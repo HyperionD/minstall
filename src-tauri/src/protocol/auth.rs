@@ -5,6 +5,7 @@
 //! 认证成功后返回 Session（加密通道密钥），供 watchface 安装使用。
 
 use crate::ble::errors::BleError;
+use crate::i18n;
 use crate::protocol::consts::*;
 use crate::protocol::encoding::*;
 
@@ -76,12 +77,12 @@ where
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(timeout_secs);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            return Err(BleError::AuthFailed(format!("等待 {label} 超时")));
+            return Err(BleError::AuthFailed(i18n::timeout(label)));
         }
         // 单次读取至多等 200ms（read 无数据时永久阻塞，必须限时）
         match tokio::time::timeout(std::time::Duration::from_millis(200), ch.read_more()).await {
             Ok(Ok(true)) => {}
-            Ok(Ok(false)) => return Err(BleError::AuthFailed(format!("等待 {label} 期间 SPP 断开"))),
+            Ok(Ok(false)) => return Err(BleError::AuthFailed(i18n::spp_lost(label))),
             Ok(Err(e)) => return Err(BleError::ConnectFailed(e)),
             Err(_) => continue, // 无数据，回到循环检查 deadline
         }
@@ -105,7 +106,7 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let secret = parse_authkey(authkey_hex)
-        .ok_or_else(|| BleError::AuthFailed(format!("authkey 应为 {AUTHKEY_LEN} hex 字符（可带 0x 前缀）")))?;
+        .ok_or_else(|| BleError::AuthFailed(i18n::key_length(AUTHKEY_LEN)))?;
 
     let mut ch = SppChannel::new(stream);
     let di = device_info.cloned().unwrap_or_default();
@@ -116,7 +117,9 @@ where
 
     // 2) START_SESSION_REQUEST（seq 固定 0）
     let sess_frame = build_session_config(1);
-    ch.write(&sess_frame).await.map_err(BleError::ConnectFailed)?;
+    ch.write(&sess_frame)
+        .await
+        .map_err(BleError::ConnectFailed)?;
     log_stub("→ START_SESSION_REQUEST");
     wait_for(
         &mut ch,
@@ -148,11 +151,15 @@ where
     .await?;
     let watch_payload = &watch.2;
     let cmd = parse_command(&watch_payload[2..])
-        .ok_or_else(|| BleError::AuthFailed("WatchNonce 解析失败".into()))?;
-    let watch_nonce = cmd.watch_nonce.ok_or_else(|| BleError::AuthFailed("WatchNonce 缺 nonce".into()))?;
-    let watch_hmac = cmd.watch_hmac.ok_or_else(|| BleError::AuthFailed("WatchNonce 缺 hmac".into()))?;
+        .ok_or_else(|| BleError::AuthFailed(i18n::nonce_parse().into()))?;
+    let watch_nonce = cmd
+        .watch_nonce
+        .ok_or_else(|| BleError::AuthFailed(i18n::nonce_missing().into()))?;
+    let watch_hmac = cmd
+        .watch_hmac
+        .ok_or_else(|| BleError::AuthFailed(i18n::hmac_missing().into()))?;
     if watch_nonce.len() != 16 {
-        return Err(BleError::AuthFailed(format!("WatchNonce 长度异常: {}", watch_nonce.len())));
+        return Err(BleError::AuthFailed(i18n::nonce_length(watch_nonce.len())));
     }
 
     let mut wnonce16 = [0u8; 16];
@@ -163,9 +170,9 @@ where
     let enc_nonce4: [u8; 4] = derived[36..40].try_into().unwrap();
 
     if !verify_watch_hmac(&dec_key, &wnonce16, &phone_nonce, &watch_hmac) {
-        return Err(BleError::AuthFailed("watch HMAC 验证失败（authkey 可能不正确）".into()));
+        return Err(BleError::AuthFailed(i18n::hmac_failed().into()));
     }
-    log_stub("watch HMAC 验证通过");
+    log_stub(i18n::hmac_ok());
 
     // 5) AuthStep3（明文，seq=1；encryptV1 counter=0）
     let info_bytes = encode_auth_device_info(
@@ -192,13 +199,18 @@ where
             }
             matches!(parse_command(&payload[2..]), Some(c) if c.typ == Some(1) && matches!(c.subtype, Some(27) | Some(5)))
         },
-        "认证完成",
+        i18n::auth_complete(),
         10,
     )
     .await?;
-    log_stub("认证成功");
+    log_stub(i18n::auth_ok());
 
-    Ok(Session { enc_key, dec_key, enc_nonce4, seq: 2 })
+    Ok(Session {
+        enc_key,
+        dec_key,
+        enc_nonce4,
+        seq: 2,
+    })
 }
 
 // ---- 小工具（无 rand 依赖：用 /dev/urandom，回退时间戳混合）----

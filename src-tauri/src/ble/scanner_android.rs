@@ -3,6 +3,7 @@
 //! Kotlin `BleScan.scan(timeoutMs)` 返回 "name|address|rssi" 字符串数组，
 //! Rust 解析后过滤手环相关设备（filter_relevant 纯函数，与 Linux 版一致）。
 
+use crate::i18n;
 use jni::objects::JValue;
 
 use super::errors::BleError;
@@ -34,11 +35,12 @@ pub async fn scan(timeout_secs: u64) -> Result<Vec<DeviceInfo>, BleError> {
 /// JNI 调 Kotlin BleScan.scan(timeoutMs) → 解析设备列表。
 fn jni_scan(timeout_secs: u64) -> Result<Vec<DeviceInfo>, BleError> {
     let vm = crate::ble::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = crate::ble::connection_android::find_app_class(&mut env, "com/minstall/app/BleScan")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        crate::ble::connection_android::find_app_class(&mut env, "com/minstall/app/BleScan")?;
     let timeout_ms = (timeout_secs * 1000) as i64;
     let arr = env
         .call_static_method(
@@ -47,19 +49,19 @@ fn jni_scan(timeout_secs: u64) -> Result<Vec<DeviceInfo>, BleError> {
             "(J)[Ljava/lang/String;",
             &[JValue::Long(timeout_ms)],
         )
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 scan 失败: {e}")))?
+        .map_err(|e| BleError::ConnectFailed(i18n::jni_scan(e)))?
         .l()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 返回数组失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::jni_array(e)))?;
 
     let mut out = Vec::new();
     let arr_ref: jni::objects::JObjectArray = jni::objects::JObject::from(arr).into();
     let len = env
         .get_array_length(&arr_ref)
-        .map_err(|e| BleError::ConnectFailed(format!("数组长度失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::array_length(e)))?;
     for i in 0..len {
         let elem = env
             .get_object_array_element(&arr_ref, i)
-            .map_err(|e| BleError::ConnectFailed(format!("数组元素失败: {e}")))?;
+            .map_err(|e| BleError::ConnectFailed(i18n::array_element(e)))?;
         let s: String = env
             .get_string(&jni::objects::JString::from(elem))
             .map(|j| j.into())

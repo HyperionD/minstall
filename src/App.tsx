@@ -1,3 +1,4 @@
+import { catalogs, readPreference, resolveLanguage, savePreference, type Preference } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -14,6 +15,12 @@ type PickerResult =
 
 type Screen = "connect" | "install";
 type InstallKind = "watchface" | "quickapp";
+type Messages = (typeof catalogs)["en"];
+type StatusKey = {
+  [K in keyof Messages]: Messages[K] extends string ? K : never
+}[keyof Messages];
+type LogEntry = (messages: Messages) => string;
+
 type WatchState = "idle" | "busy" | "progress" | "ok" | "error";
 
 function isQuickAppPath(path: string): boolean {
@@ -92,6 +99,22 @@ function WatchFace({
 }
 
 function App() {
+  const [preference, setPreference] = useState(readPreference);
+  const [systemLanguage, setSystemLanguage] = useState(navigator.language);
+  const language = resolveLanguage(preference, systemLanguage);
+  const t = catalogs[language];
+
+  useEffect(() => {
+    const update = () => setSystemLanguage(navigator.language);
+    window.addEventListener("languagechange", update);
+    return () => window.removeEventListener("languagechange", update);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title = t.title;
+    void invoke("set_language", { language }).catch((reason) => setError(String(reason)));
+  }, [language, t]);
   const [screen, setScreen] = useState<Screen>("connect");
   const [devices, setDevices] = useState<Device[]>([]);
   const [selected, setSelected] = useState<Device | null>(null);
@@ -102,7 +125,7 @@ function App() {
   const [installKind, setInstallKind] = useState<InstallKind>("watchface");
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [progress, setProgress] = useState<Progress>({ sent: 0, total: 0 });
-  const [logs, setLogs] = useState<string[]>([]);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,19 +134,19 @@ function App() {
   const pickerRequestId = useRef(0);
   const activePickerRequest = useRef<number | null>(null);
   const [watchState, setWatchState] = useState<WatchState>("idle");
-  const [watchStatus, setWatchStatus] = useState("等待连接");
+  const [watchStatus, setWatchStatus] = useState<StatusKey>("waiting");
 
   const logRef = useRef<HTMLDivElement>(null);
   const isAndroid = /Android/i.test(navigator.userAgent);
 
-  const setLogsAuto = (fn: (prev: string[]) => string[]) => {
-    setLogs(fn);
+  const log = (entry: LogEntry) => {
+    setLogs((previous) => [...previous, entry]);
   };
 
   const applyPickedFile = (picked: string) => {
     setBinPath(picked);
     setInstallKind(isQuickAppPath(picked) ? "quickapp" : "watchface");
-    setLogsAuto((prev) => [...prev, `已选择文件: ${picked}`]);
+    log((t) => t.selected(picked));
   };
 
   // 日志自动滚到底
@@ -143,7 +166,7 @@ function App() {
         if (!cancelled && saved) {
           setAuthkey(saved);
           setRememberAuthkey(true);
-          setSuccess("已从系统安全存储加载 authkey");
+          setSuccess(t.loaded);
           loaded = true;
         }
       } catch {
@@ -154,7 +177,7 @@ function App() {
         const val = await invoke<string>("read_authkey");
         if (!cancelled && val.startsWith("FOUND|")) {
           setAuthkey(val.slice(6));
-          setSuccess("已自动读取 authkey");
+          setSuccess(t.detected);
         }
       } catch {
         /* 自动读取失败不打扰用户，可手动输入 */
@@ -181,13 +204,8 @@ function App() {
     const un = listen<Progress>("install:progress", (e) => {
       setProgress(e.payload);
       setWatchState("progress");
-      setWatchStatus(
-        `传输中 ${fmtBytes(e.payload.sent)} / ${fmtBytes(e.payload.total)}`
-      );
-      setLogsAuto((prev) => [
-        ...prev,
-        `进度: ${e.payload.sent} / ${e.payload.total} 字节`,
-      ]);
+
+      log((t) => t.progress(e.payload.sent, e.payload.total));
     });
     return () => {
       un.then((f) => f());
@@ -216,7 +234,7 @@ function App() {
     const poll = async () => {
       if (stopped || polling || document.hidden) return;
       if (Date.now() - startedAt > 120_000) {
-        finish({ status: "error", message: "文件选择超时，请重试" });
+        finish({ status: "error", message: t.pickerTimeout });
         return;
       }
       polling = true;
@@ -224,14 +242,14 @@ function App() {
         const result = await Promise.race([
           invoke<PickerResult>("get_file_picker_result", { requestId }),
           new Promise<never>((_, reject) =>
-            window.setTimeout(() => reject(new Error("查询文件选择结果超时")), 2_000)
+            window.setTimeout(() => reject(new Error(t.pollTimeout)), 2_000)
           ),
         ]);
         if (result.status === "pending") missingCount = 0;
         if (result.status === "missing") {
           missingCount += 1;
           if (missingCount < 40) return;
-          finish({ status: "error", message: "未找到文件选择请求，请重试" });
+          finish({ status: "error", message: t.missing });
           return;
         }
         if (result.status !== "pending") finish(result);
@@ -258,18 +276,18 @@ function App() {
   const doScan = async () => {
     setError(null);
     setWatchState("busy");
-    setWatchStatus("扫描中…");
+    setWatchStatus("scanning");
     setBusy(true);
     try {
       const found = await invoke<Device[]>("scan_devices");
       setDevices(found);
       setWatchState("idle");
-      setWatchStatus("等待连接");
-      setLogsAuto((prev) => [...prev, `扫描完成，发现 ${found.length} 个相关设备`]);
+      setWatchStatus("waiting");
+      log((t) => t.scanned(found.length));
     } catch (e) {
       setError(String(e));
       setWatchState("error");
-      setWatchStatus("扫描失败");
+      setWatchStatus("scanFailed");
     } finally {
       setBusy(false);
     }
@@ -283,13 +301,13 @@ function App() {
     setLogs([]);
     setBusy(true);
     setWatchState("busy");
-    setWatchStatus("连接中…");
+    setWatchStatus("connecting");
     try {
       await invoke("connect", { address });
-      setLogsAuto((prev) => [...prev, `已连接 ${address}（SPP RFCOMM）`]);
-      setWatchStatus("认证中…");
+      log((t) => t.connectedTo(address));
+      setWatchStatus("authenticating");
       await invoke("authenticate", { authkey });
-      setLogsAuto((prev) => [...prev, "认证成功"]);
+      log((t) => t.authenticated);
       // MAC 可普通持久化；authkey 仅在用户同意时写入系统安全存储。
       try {
         localStorage.setItem("minstall.lastMac", address);
@@ -299,31 +317,28 @@ function App() {
       try {
         if (rememberAuthkey) {
           await invoke("save_authkey", { authkey });
-          setLogsAuto((prev) => [...prev, "authkey 已保存到系统安全存储"]);
+          log((t) => t.saved);
         } else {
           await invoke("clear_saved_authkey");
         }
       } catch (e) {
-        setError(`认证成功，但保存 authkey 失败：${e}`);
+        setError(t.saveFailed(e));
       }
       setWatchState("ok");
-      setWatchStatus("已认证 · 就绪");
+      setWatchStatus("ready");
       // 认证后查询手环存储
       try {
         const st = await invoke<StorageInfo>("get_storage_info");
         setStorage(st);
-        setLogsAuto((prev) => [
-          ...prev,
-          `存储: 已用 ${fmtMB(st.used)} / 共 ${fmtMB(st.total)}`,
-        ]);
+        log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
       } catch (e) {
-        setLogsAuto((prev) => [...prev, `存储查询失败: ${e}`]);
+        log((t) => t.storageFailed(e));
       }
       setScreen("install");
     } catch (e) {
       setError(String(e));
       setWatchState("error");
-      setWatchStatus("连接失败");
+      setWatchStatus("connectionFailed");
     } finally {
       setBusy(false);
     }
@@ -349,11 +364,12 @@ function App() {
 
     try {
       const picked = await open({
+        title: t.choose,
         multiple: false,
         filters: [
-          { name: "表盘文件", extensions: ["bin", "face"] },
-          { name: "快应用包", extensions: ["rpk"] },
-          { name: "全部文件", extensions: ["*"] },
+          { name: t.faces, extensions: ["bin", "face"] },
+          { name: t.packages, extensions: ["rpk"] },
+          { name: t.all, extensions: ["*"] },
         ],
       });
       if (typeof picked === "string") applyPickedFile(picked);
@@ -369,12 +385,9 @@ function App() {
     try {
       const st = await invoke<StorageInfo>("get_storage_info");
       setStorage(st);
-      setLogsAuto((prev) => [
-        ...prev,
-        `存储: 已用 ${fmtMB(st.used)} / 共 ${fmtMB(st.total)}`,
-      ]);
+      log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
     } catch (e) {
-      setLogsAuto((prev) => [...prev, `存储查询失败: ${e}`]);
+      log((t) => t.storageFailed(e));
     }
   };
 
@@ -385,7 +398,7 @@ function App() {
     setProgress({ sent: 0, total: 0 });
     setBusy(true);
     setWatchState("busy");
-    setWatchStatus("准备安装…");
+    setWatchStatus("preparing");
     try {
       const outcome = installKind === "quickapp"
         ? await invoke<"confirmed" | "transferred">("install_quick_app", {
@@ -394,37 +407,31 @@ function App() {
         : await invoke<"confirmed" | "transferred">("install_watchface", {
             binPath,
           });
-      const name = binPath.split(/[\\/]/).pop();
-      const label = installKind === "quickapp" ? "快应用" : "表盘";
+      const name = binPath.split(/[\\/]/).pop() ?? binPath;
+      const kind = installKind === "quickapp" ? "quickApp" : "face";
       if (outcome === "confirmed") {
-        setLogsAuto((prev) => [...prev, `${label}安装完成（手环已确认）`]);
-        setSuccess(`${label}安装成功：${name}`);
+        log((t) => t.confirmed(t[kind]));
+        setSuccess(t.installedName(t[kind], name));
         setWatchState("ok");
-        setWatchStatus("安装成功");
+        setWatchStatus("installed");
       } else {
-        setLogsAuto((prev) => [
-          ...prev,
-          `${label}传输完成，请在手环上确认是否安装成功`,
-        ]);
-        setSuccess(`${label}传输成功：${name}，请在手环上确认`);
+        log((t) => t.transferredLog(t[kind]));
+        setSuccess(t.transferredName(t[kind], name));
         setWatchState("ok");
-        setWatchStatus("传输完成");
+        setWatchStatus("transferred");
       }
       // 安装后刷新存储
       try {
         const st = await invoke<StorageInfo>("get_storage_info");
         setStorage(st);
-        setLogsAuto((prev) => [
-          ...prev,
-          `存储: 已用 ${fmtMB(st.used)} / 共 ${fmtMB(st.total)}`,
-        ]);
+        log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
       } catch {
         // 存储刷新失败不影响结果
       }
     } catch (e) {
       setError(String(e));
       setWatchState("error");
-      setWatchStatus("安装失败");
+      setWatchStatus("installFailed");
     } finally {
       setBusy(false);
     }
@@ -434,7 +441,7 @@ function App() {
     setError(null);
     setSuccess(null);
     setWatchState("busy");
-    setWatchStatus("断开中…");
+    setWatchStatus("disconnecting");
     try {
       await invoke("disconnect");
       setSelected(null);
@@ -444,7 +451,7 @@ function App() {
       setProgress({ sent: 0, total: 0 });
       setScreen("connect");
       setWatchState("idle");
-      setWatchStatus("等待连接");
+      setWatchStatus("waiting");
     } catch (e) {
       setError(String(e));
     }
@@ -460,16 +467,37 @@ function App() {
           <span className="masthead__logo">◉</span>
           <div>
             <h1>minstall</h1>
-            <p className="masthead__sub">小米手环 10 Pro · 表盘 / 快应用直装</p>
+            <p className="masthead__sub">{t.subtitle}</p>
           </div>
         </div>
         <div className={`conn-badge conn-badge--${screen === "install" ? "on" : "off"}`}>
           <span className="conn-badge__dot" />
-          {screen === "install" ? "已连接" : "未连接"}
+          {screen === "install" ? t.connected : t.disconnected}
         </div>
+        <label className="language">
+          {t.language}
+          <select
+            value={preference}
+            disabled={busy || picking}
+            onChange={(event) => {
+              const next = event.target.value as Preference;
+              savePreference(next);
+              setPreference(next);
+              setSuccess(null);
+              setError(null);
+            }}
+          >
+            <option value="auto">{t.auto}</option>
+            <option value="zh" lang="zh">中文</option>
+            <option value="en" lang="en">English</option>
+            <option value="de" lang="de">Deutsch</option>
+          </select>
+        </label>
       </header>
 
-      <WatchFace state={watchState} status={watchStatus} pct={pct} />
+      <WatchFace state={watchState} status={watchState === "progress"
+        ? t.sending(fmtBytes(progress.sent), fmtBytes(progress.total))
+        : t[watchStatus]} pct={pct} />
 
       {error && <div className="alert alert--error">{error}</div>}
       {success && <div className="alert alert--success">{success}</div>}
@@ -479,27 +507,27 @@ function App() {
           <div className="step-head">
             <span className="step-head__no">1</span>
             <div>
-              <h2>连接手环</h2>
+              <h2>{t.connectTitle}</h2>
               <p className="step-head__hint">
-                支持安装 .bin / .face 表盘和 .rpk Vela 快应用。
+                {t.formats}
                 <br />
-                若手环未绑定，请先用官方 App 绑定并提取 authkey；可点「自动检测」从导出日志读取 authkey，或手动输入 32 位 hex。
+                {t.instructions}
               </p>
             </div>
           </div>
 
           <div className="field">
-            <label className="field__label">选择设备</label>
+            <label className="field__label">{t.device}</label>
             <button
               className="btn btn--ghost btn--block"
               onClick={doScan}
               disabled={busy}
             >
-              {busy ? "扫描中…" : "扫描手环"}
+              {busy ? t.scanning : t.scan}
             </button>
             {devices.length === 0 && !busy ? (
               <p className="empty-hint">
-                未发现手环。点击「扫描手环」，或在下方向手动输入 MAC 地址。
+                {t.noBand}
               </p>
             ) : (
               <ul className="device-list">
@@ -529,7 +557,7 @@ function App() {
 
           <div className="field">
             <label className="field__label" htmlFor="manual-mac">
-              或手动输入 MAC
+              {t.manualMac}
             </label>
             <input
               id="manual-mac"
@@ -543,7 +571,7 @@ function App() {
 
           <div className="field">
             <label className="field__label" htmlFor="authkey">
-              authkey（32 位 hex）
+              {t.key}
             </label>
             <div className="input-wrap">
               <input
@@ -564,18 +592,18 @@ function App() {
                       const val = await invoke<string>("read_authkey");
                       if (val.startsWith("FOUND|")) {
                         setAuthkey(val.slice(6));
-                        setSuccess("已自动读取 authkey");
+                        setSuccess(t.detected);
                         setError(null);
                       } else if (val === "DIR_MISSING") {
                         setError(
-                          "未找到日志目录。请在小米运动健康 App：我的 → 关于 → 连续点击界面最上方的 App 图标 → 弹出对话框点「确定」导出日志，完成后再点「自动检测」。"
+                          t.noFolder
                         );
                       } else if (val === "NEED_PERMISSION") {
-                        setError("需要「所有文件访问」权限才能读取日志，正在打开设置…");
+                        setError(t.permission);
                         await invoke("open_storage_permission_settings");
                       } else {
                         setError(
-                          "未检测到 authkey：请先在小米运动健康中导出日志，或手动输入"
+                          t.noKey
                         );
                       }
                     } catch (e) {
@@ -584,14 +612,14 @@ function App() {
                   }}
                   type="button"
                 >
-                  自动检测
+                  {t.detect}
                 </button>
               )}
             </div>
             <p className="field__note">
               {isAndroid
-                ? "自动检测：从剪贴板读取，或扫描小米运动健康导出的日志 zip；也可手动输入"
-                : "Linux 桌面端请手动输入从官方 App 导出的 authkey"}
+                ? t.androidHint
+                : t.linuxHint}
             </p>
             <label className="secure-option">
               <input
@@ -603,16 +631,16 @@ function App() {
                   if (!checked) {
                     try {
                       await invoke("clear_saved_authkey");
-                      setSuccess("已清除系统中保存的 authkey");
+                      setSuccess(t.removed);
                     } catch (e) {
-                      setError(`清除已保存 authkey 失败：${e}`);
+                      setError(t.removeFailed(e));
                     }
                   }
                 }}
               />
               <span>
-                记住 authkey
-                <small>仅保存在系统安全存储中，不写入浏览器本地存储</small>
+                {t.remember}
+                <small>{t.secure}</small>
               </span>
             </label>
           </div>
@@ -622,7 +650,7 @@ function App() {
             disabled={(!selected && !manualMac.trim()) || authkey.length === 0 || busy}
             onClick={doConnect}
           >
-            {busy ? "连接中…" : "连接并认证"}
+            {busy ? t.connecting : t.connect}
           </button>
         </section>
       )}
@@ -632,11 +660,11 @@ function App() {
           <div className="step-head">
             <span className="step-head__no">2</span>
             <div>
-              <h2>{installKind === "quickapp" ? "安装快应用" : "安装表盘"}</h2>
+              <h2>{installKind === "quickapp" ? t.installApp : t.installFace}</h2>
               <p className="step-head__hint">
                 {installKind === "quickapp"
-                  ? "选择 .rpk Vela 快应用包并安装到手环"
-                  : "支持 .bin / .face 表盘和 .rpk Vela 快应用，选择文件后自动识别安装类型"}
+                  ? t.appHint
+                  : t.fileHint}
               </p>
             </div>
           </div>
@@ -644,9 +672,9 @@ function App() {
           {storage && (
             <div className="storage">
               <div className="storage__top">
-                <span>手环存储</span>
+                <span>{t.storage}</span>
                 <button className="btn btn--ghost btn--sm" onClick={refreshStorage} disabled={busy}>
-                  刷新
+                  {t.refresh}
                 </button>
               </div>
               <div className="storage__bar">
@@ -659,16 +687,16 @@ function App() {
               </div>
               <div className="storage__meta">
                 <span>
-                  已用 {fmtMB(storage.used)} / 共 {fmtMB(storage.total)}
+                  {t.used(fmtMB(storage.used), fmtMB(storage.total))}
                 </span>
-                <span>可用 {fmtMB(storage.total - storage.used)}</span>
+                <span>{t.free(fmtMB(storage.total - storage.used))}</span>
               </div>
             </div>
           )}
 
           <div className="field">
             <label className="field__label" htmlFor="bin-path">
-              {installKind === "quickapp" ? "快应用包" : "表盘文件"}
+              {installKind === "quickapp" ? t.packages : t.faces}
             </label>
             <div className="input-wrap">
               <input
@@ -676,8 +704,8 @@ function App() {
                 className="input input--mono"
                 placeholder={
                   installKind === "quickapp"
-                    ? "选择或输入 .rpk 文件路径"
-                    : "选择或输入 .bin / .face / .rpk 文件路径"
+                    ? t.appPath
+                    : t.filePath
                 }
                 value={binPath}
                 onChange={(e) => {
@@ -687,7 +715,7 @@ function App() {
                 spellCheck={false}
               />
               <button className="btn btn--ghost" onClick={pickFile} disabled={busy || picking}>
-                {picking ? "选择器打开中…" : "选择文件…"}
+                {picking ? t.opening : t.choose}
               </button>
             </div>
           </div>
@@ -698,22 +726,22 @@ function App() {
               disabled={!binPath || busy}
               onClick={doInstall}
             >
-              {busy ? "安装中…" : installKind === "quickapp" ? "安装快应用" : "安装表盘"}
+              {busy ? t.installing : installKind === "quickapp" ? t.installApp : t.installFace}
             </button>
             <button className="btn btn--ghost" onClick={doDisconnect} disabled={busy}>
-              断开连接
+              {t.disconnect}
             </button>
           </div>
 
           <div className="log-term" ref={logRef}>
             {logs.length === 0 ? (
               <span className="log-term__placeholder">
-                — 操作日志将显示在这里 —
+                {t.logPlaceholder}
               </span>
             ) : (
-              logs.map((l, i) => (
+              logs.map((entry, i) => (
                 <div key={i} className="log-term__line">
-                  {l}
+                  {entry(t)}
                 </div>
               ))
             )}
@@ -722,7 +750,7 @@ function App() {
       )}
 
       <footer className="foot">
-        minstall · 蓝牙直装，不经过官方 App · 开源工具，请谨慎操作
+        {t.footer}
       </footer>
     </main>
   );

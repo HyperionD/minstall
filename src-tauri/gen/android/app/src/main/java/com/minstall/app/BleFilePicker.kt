@@ -41,7 +41,7 @@ object BleFilePicker {
             try {
                 activity.launchFilePicker()
             } catch (error: Exception) {
-                completeWithError(requestId, "启动文件选择器失败: ${error.message}")
+                completeWithError(requestId, "picker_open:${error.message}")
             }
         }
         return true
@@ -64,14 +64,14 @@ object BleFilePicker {
             saveTerminalResult(ctx, requestId, resultJson("selected", "path", name))
             Log.i(TAG, "已持久授权并记录: $name (requestId=$requestId)")
         } catch (error: Exception) {
-            completeWithError(requestId, "保存所选文件失败: ${error.message}")
+            completeWithError(requestId, "picker_save:${error.message}")
         }
     }
 
     /** 返回持久状态；读取不会删除，避免查询响应丢失。 */
     @JvmStatic
     fun getResult(requestId: Long): String {
-        val ctx = AppContext.ctx ?: return resultJson("error", "message", "AppContext 未初始化")
+        val ctx = AppContext.ctx ?: return resultJson("error", "message", "picker_context")
         return getPrefs(ctx).getString(resultKey(requestId), null) ?: resultJson("missing")
     }
 
@@ -156,7 +156,7 @@ object BleFilePicker {
         prefs.edit()
             .putString(
                 resultKey(activeRequest),
-                resultJson("error", "message", "文件选择请求已超时"),
+                resultJson("error", "message", "picker_timeout"),
             )
             .remove(KEY_ACTIVE_REQUEST)
             .remove(KEY_ACTIVE_STARTED_AT)

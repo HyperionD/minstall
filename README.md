@@ -17,6 +17,20 @@
 - 💾 手环存储用量查询
 - 🎨 深色 / 浅色双主题
 
+## 界面语言 / Localization
+
+应用默认跟随系统语言，支持中文、英语和德语，其他语言回退到英语。顶部的语言菜单会记住手动选择。选“跟随系统”即可清除偏好。系统文件选择器和权限对话框中的系统按钮由操作系统翻译。
+
+The language menu remembers your choice on this device. Choose **System default** to clear it. The app uses the WebView locale and falls back to English. The standalone Linux tools use the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`.
+
+Die Sprachauswahl wird auf diesem Gerät gespeichert. Mit **Systemsprache** entfernst du die Auswahl. Bei nicht unterstützten Systemsprachen verwendet die App Englisch.
+
+### Adding a language
+
+1. Copy `src/i18n/en.ts`, translate the strings and keep the function parameters. Register the catalog and locale in `src/i18n/index.ts` and add the language's own name to the selector in `src/App.tsx`.
+2. Extend the locale parser, active language and both message macro branches in `src-tauri/src/i18n.rs`. Add a translation to each entry under `src-tauri/src/i18n/`. The current order is English, German, Chinese. Preserve format arguments and protocol identifiers.
+3. Extend the locale cases in `tests/i18n.test.mjs` and `src-tauri/tests/i18n.rs`. Run `node --test tests/i18n.test.mjs` with Node 24 and the checks in [CONTRIBUTING.md](CONTRIBUTING.md). Check the connection and installation screens at a narrow phone width.
+
 ## 📸 截图
 
 ### Android：连接手环

@@ -1,3 +1,4 @@
+use crate::i18n;
 use crate::protocol::encoding::parse_authkey;
 
 /// Normalize a user-provided authkey without retaining the original value.
@@ -12,7 +13,7 @@ pub fn normalize_authkey(value: &str) -> Option<String> {
 
 /// Validate and normalize an authkey before it reaches a platform store.
 pub fn validate_authkey(value: &str) -> Result<String, String> {
-    normalize_authkey(value).ok_or_else(|| "authkey 应为 32 位 hex 字符（可带 0x 前缀）".to_owned())
+    normalize_authkey(value).ok_or_else(|| i18n::key_format().to_owned())
 }
 
 /// Convert a platform-store result into an optional normalized authkey.
@@ -32,8 +33,8 @@ fn ensure_secret_service() -> Result<(), String> {
     static STORE: OnceLock<Result<(), String>> = OnceLock::new();
     STORE
         .get_or_init(|| {
-            let store = zbus_secret_service_keyring_store::Store::new()
-                .map_err(|error| format!("无法初始化 Linux Secret Service: {error}"))?;
+            let store =
+                zbus_secret_service_keyring_store::Store::new().map_err(i18n::secret_service)?;
             keyring_core::set_default_store(store);
             Ok(())
         })
@@ -43,8 +44,7 @@ fn ensure_secret_service() -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn secret_entry() -> Result<keyring_core::Entry, String> {
     ensure_secret_service()?;
-    keyring_core::Entry::new(KEYRING_SERVICE, KEYRING_USER)
-        .map_err(|error| format!("无法初始化系统安全存储: {error}"))
+    keyring_core::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(i18n::secure_init)
 }
 
 #[cfg(target_os = "linux")]
@@ -54,7 +54,7 @@ pub fn get() -> Result<Option<String>, String> {
     match secret_entry()?.get_password() {
         Ok(value) => Ok(saved_value(&value)),
         Err(Error::NoEntry) => Ok(None),
-        Err(error) => Err(format!("读取系统安全存储失败: {error}")),
+        Err(error) => Err(i18n::secure_read(error)),
     }
 }
 
@@ -63,7 +63,7 @@ pub fn save(value: &str) -> Result<(), String> {
     let normalized = validate_authkey(value)?;
     secret_entry()?
         .set_password(&normalized)
-        .map_err(|error| format!("保存 authkey 到系统安全存储失败: {error}"))
+        .map_err(i18n::secure_save)
 }
 
 #[cfg(target_os = "linux")]
@@ -72,7 +72,7 @@ pub fn clear() -> Result<(), String> {
 
     match secret_entry()?.delete_credential() {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(error) => Err(format!("清除系统安全存储中的 authkey 失败: {error}")),
+        Err(error) => Err(i18n::secure_remove(error)),
     }
 }
 

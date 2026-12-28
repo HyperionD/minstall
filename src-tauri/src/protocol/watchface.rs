@@ -4,6 +4,7 @@
 //! WatchFace PREPARE_INSTALL → Mass PREPARE → MASS 分片上传（BATCH=2）→ 等 InstallResult。
 
 use crate::ble::errors::BleError;
+use crate::i18n;
 use crate::protocol::auth::Session;
 use crate::protocol::consts::*;
 use crate::protocol::encoding::*;
@@ -25,9 +26,7 @@ pub fn chunk_data(data: &[u8], size: usize) -> Vec<&[u8]> {
 /// 从表盘 bin 提取 id（offset 0x28 起 null-terminated ASCII，须匹配 `^\d+$`；协议笔记 6 节）。
 pub fn parse_watchface_id(data: &[u8]) -> Result<String, BleError> {
     if data.len() < 0x40 || data[0] != 0x5A || data[1] != 0xA5 {
-        return Err(BleError::FileError(
-            "非法表盘文件：头部 magic 应为 5A A5".into(),
-        ));
+        return Err(BleError::FileError(i18n::header().into()));
     }
     let start = 0x28usize;
     let end = data[start..]
@@ -36,14 +35,10 @@ pub fn parse_watchface_id(data: &[u8]) -> Result<String, BleError> {
         .map(|p| start + p)
         .unwrap_or_else(|| (start + 32).min(data.len()));
     let id_bytes = &data[start..end];
-    let id_str = std::str::from_utf8(id_bytes).map_err(|_| {
-        BleError::FileError(format!(
-            "表盘 id 非 ASCII: {:?}",
-            &id_bytes[..id_bytes.len().min(16)]
-        ))
-    })?;
+    let id_str = std::str::from_utf8(id_bytes)
+        .map_err(|_| BleError::FileError(i18n::non_ascii(&id_bytes[..id_bytes.len().min(16)])))?;
     if !id_str.chars().all(|c| c.is_ascii_digit()) {
-        return Err(BleError::FileError(format!("表盘 id 应为数字: {id_str:?}")));
+        return Err(BleError::FileError(i18n::numeric(id_str)));
     }
     Ok(id_str.to_string())
 }
@@ -246,7 +241,7 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     if data.is_empty() {
-        return Err(BleError::FileError("文件为空".into()));
+        return Err(BleError::FileError(i18n::empty_file().into()));
     }
     let watchface_id = parse_watchface_id(&data)?;
     let watchface_name = parse_watchface_name(&data);
@@ -290,7 +285,7 @@ where
             if tokio::time::Instant::now() >= deadline {
                 return Err(BleError::PushFailed {
                     chunk: 0,
-                    detail: format!("等待 {label} 超时"),
+                    detail: i18n::timeout(label),
                 });
             }
             // 单次读取至多等 200ms（read 无数据时永久阻塞，必须限时）
@@ -300,7 +295,7 @@ where
                 Ok(Ok(false)) => {
                     return Err(BleError::PushFailed {
                         chunk: 0,
-                        detail: format!("等待 {label} 期间 SPP 断开"),
+                        detail: i18n::spp_lost(label),
                     })
                 }
                 Ok(Err(e)) => return Err(BleError::ConnectFailed(e)),
@@ -342,17 +337,14 @@ where
                 && w.id == Some(WP_ID_PREPARE_INSTALL_WATCH_FACE)
                 && w.prepare_status.is_some()
         },
-        "watchface prepare_reply",
+        i18n::face_response(),
         15,
     )
     .await?;
     if wp.prepare_status != Some(0) {
         return Err(BleError::PushFailed {
             chunk: 0,
-            detail: format!(
-                "WatchFace prepare_status={:?}（非 READY）",
-                wp.prepare_status
-            ),
+            detail: i18n::face_status(wp.prepare_status),
         });
     }
 
@@ -374,14 +366,14 @@ where
                 && w.id == Some(WP_ID_MASS_PREPARE)
                 && w.prepare_status.is_some()
         },
-        "mass prepare_response",
+        i18n::mass_response(),
         15,
     )
     .await?;
     if wp.prepare_status != Some(0) {
         return Err(BleError::PushFailed {
             chunk: 0,
-            detail: format!("Mass prepare_status={:?}（非 READY）", wp.prepare_status),
+            detail: i18n::mass_status(wp.prepare_status),
         });
     }
     let slice_length = wp.slice_length.unwrap_or(DEFAULT_SLICE_LENGTH);
@@ -427,20 +419,14 @@ where
             t_ack.elapsed()
         );
     }
-    eprintln!(
-        "[minstall] MASS 上传完成 {total} 块 耗时 {:?}",
-        t_upload.elapsed()
-    );
+    eprintln!("{}", i18n::uploaded(total, t_upload.elapsed()));
     seq = data_seq; // 上传后的下一个 seq（结尾统一写回 seq_ref）
     let avg_wait = if ack_waits.is_empty() {
         0.0
     } else {
         ack_waits.iter().map(|d| d.as_secs_f64()).sum::<f64>() / ack_waits.len() as f64
     };
-    eprintln!(
-        "[minstall] 平均每批 ACK 等待 {avg_wait:.3}s（共 {} 批）",
-        ack_waits.len()
-    );
+    eprintln!("{}", i18n::ack_average(avg_wait, ack_waits.len()));
 
     // 4) 确认安装结果：等手环推送 InstallResult（id=5，code 2/3 成功）短时间；
     //    手环经常不推（真机多次验证），故仅短等待，未收到即返回「已传输」，
@@ -465,19 +451,19 @@ where
             *seq_ref = seq;
             return Ok(PushOutcome::Confirmed);
         }
-        eprintln!("[minstall] InstallResult code={code}（非成功）");
+        eprintln!("{}", i18n::unsuccessful(code));
     } else {
-        eprintln!("[minstall] InstallResult 10s 未收到（手环常不推），不再等待");
+        eprintln!("{}", i18n::no_result());
     }
     // 快速查一次列表：能确认就报已安装，查不到也不阻塞（返回已传输）
     let wp_id = parse_watchface_id(&data)?;
     let ids = query_installed_ids(&mut ch, session, &mut seq).await;
-    eprintln!("[minstall] 列表查询：{} 个表盘", ids.len());
+    eprintln!("{}", i18n::face_count(ids.len()));
     let found = ids.iter().any(|id| id == &wp_id);
     if found {
-        eprintln!("[minstall] ★ 表盘列表确认：{wp_id} 已安装");
+        eprintln!("{}", i18n::face_confirm(&wp_id));
     } else {
-        eprintln!("[minstall] 列表未见 {wp_id}（可能仍在写入），按已传输处理");
+        eprintln!("{}", i18n::face_unconfirmed(&wp_id));
     }
     // seq 由调用方维护（已通过 &mut seq 递增），此处直接返回结果
     *seq_ref = seq; // 写回会话 seq（供后续查询/安装复用，避免 seq 冲突）
@@ -499,24 +485,21 @@ where
 {
     let frame = build_protobuf_frame(*seq, &encode_get_installed_list(), true, &session.enc_key);
     *seq = seq.wrapping_add(1);
-    eprintln!(
-        "[minstall] GET_INSTALLED_LIST 发送 seq={}",
-        seq.wrapping_sub(1)
-    );
+    eprintln!("{}", i18n::list_send(seq.wrapping_sub(1)));
     if ch.write(&frame).await.is_err() {
-        eprintln!("[minstall] GET_INSTALLED_LIST 写入失败");
+        eprintln!("{}", i18n::list_write());
         return vec![];
     }
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(10);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            eprintln!("[minstall] GET_INSTALLED_LIST 等待响应超时");
+            eprintln!("{}", i18n::list_wait());
             return vec![];
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), ch.read_more()).await {
             Ok(Ok(true)) => {}
             Ok(Ok(false)) | Ok(Err(_)) => {
-                eprintln!("[minstall] GET_INSTALLED_LIST 读取失败/断开");
+                eprintln!("{}", i18n::list_failed());
                 return vec![];
             }
             Err(_) => continue,
@@ -527,16 +510,13 @@ where
             }
             if let Some(body) = protobuf_body(&payload, session) {
                 if let Some(wp) = parse_wear_packet(&body) {
-                    eprintln!("[minstall] 收到 WearPacket typ={:?} id={:?}", wp.typ, wp.id);
+                    eprintln!("{}", i18n::packet(wp.typ, wp.id));
                     if wp.typ == Some(WEARPACKET_TYPE_WATCH_FACE)
                         && wp.id == Some(WP_ID_GET_INSTALLED_LIST)
                     {
                         let ids = parse_watchface_list(&body);
-                        eprintln!("[minstall] 解析到 {} 个表盘: {:?}", ids.len(), ids);
-                        eprintln!(
-                            "[minstall] 原始响应 body hex (前 256B): {}",
-                            hex_prefix(&body, 256)
-                        );
+                        eprintln!("{}", i18n::parsed(ids.len(), &ids));
+                        eprintln!("{}", i18n::raw(hex_prefix(&body, 256)));
                         return ids;
                     }
                 }
@@ -594,7 +574,7 @@ where
     drop(ch);
     result.ok_or_else(|| BleError::PushFailed {
         chunk: 0,
-        detail: "存储查询超时或响应异常".into(),
+        detail: i18n::storage_error().into(),
     })
 }
 
@@ -644,7 +624,7 @@ where
         if tokio::time::Instant::now() >= deadline {
             return Err(BleError::PushFailed {
                 chunk: 0,
-                detail: format!("等待 seq={seq_target} ACK 超时"),
+                detail: i18n::ack_timeout(seq_target),
             });
         }
         // 单次读取至多等 200ms（read 无数据时永久阻塞，必须限时）
@@ -653,7 +633,7 @@ where
             Ok(Ok(false)) => {
                 return Err(BleError::PushFailed {
                     chunk: 0,
-                    detail: "等待 ACK 期间 SPP 断开".into(),
+                    detail: i18n::ack_lost().into(),
                 })
             }
             Ok(Err(e)) => return Err(BleError::ConnectFailed(e)),
@@ -672,7 +652,7 @@ where
         }
         if target_received {
             ch.acc.requeue(&keep);
-            eprintln!("[minstall] ACK seq={seq_target} 已收到");
+            eprintln!("{}", i18n::ack_received(seq_target));
             return Ok(());
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;

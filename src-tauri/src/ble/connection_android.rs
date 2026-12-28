@@ -13,6 +13,7 @@
 //! （绝不 close，否则 fdsan abort：'expected to be unowned, actually owned by ParcelFileDescriptor'）。
 //! 断开由 Kotlin 侧 BleRfcomm.close() 关闭 socket 完成。
 
+use crate::i18n;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
@@ -46,12 +47,12 @@ pub fn find_app_class<'local>(
     // 防御：清掉任何残留 pending exception（如之前 FindClass 失败留下的）
     let _ = env.exception_clear();
 
-    let loader = APP_CLASSLOADER.get().ok_or_else(|| {
-        BleError::ConnectFailed("ClassLoader 未缓存（BleRfcomm.init 未调用）".into())
-    })?;
+    let loader = APP_CLASSLOADER
+        .get()
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_loader().into()))?;
     let jname = env
         .new_string(name.replace('/', "."))
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 字符串失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::jni_string(e)))?;
     let jname_obj: JObject = jname.into();
     let class_obj = env
         .call_method(
@@ -64,10 +65,10 @@ pub fn find_app_class<'local>(
             // loadClass 失败（类不存在等）同样会留 pending exception，必须清除，
             // 否则线程 detach 时闪退
             let _ = env.exception_clear();
-            BleError::ConnectFailed(format!("JNI loadClass 失败: {e}"))
+            BleError::ConnectFailed(i18n::load_class(e))
         })?
         .l()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI loadClass 返回失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::class_error(e)))?;
     Ok(JClass::from(class_obj))
 }
 
@@ -82,31 +83,32 @@ pub fn java_vm_ref() -> Option<&'static JavaVM> {
 /// 能拿到应用 ClassLoader；native 线程拿不到，需这里缓存。
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "system" fn Java_com_minstall_app_BleRfcomm_initJni(
-    mut env: JNIEnv,
-    class: JClass,
-) {
+pub extern "system" fn Java_com_minstall_app_BleRfcomm_initJni(mut env: JNIEnv, class: JClass) {
     if let Ok(vm) = env.get_java_vm() {
         let _ = JAVA_VM.set(vm);
     }
-    if let Ok(loader_val) = env.call_method(
-        class,
-        "getClassLoader",
-        "()Ljava/lang/ClassLoader;",
-        &[],
-    ) {
+    if let Ok(loader_val) =
+        env.call_method(class, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
+    {
         if let Ok(loader_obj) = loader_val.l() {
             if let Ok(gref) = env.new_global_ref(loader_obj) {
                 let cached = APP_CLASSLOADER.set(gref).is_ok();
-                println!("[minstall-jni] ClassLoader 缓存 {}", if cached { "成功" } else { "重复调用（已缓存）" });
+                println!(
+                    "{}",
+                    i18n::loader_cache(if cached {
+                        i18n::ready()
+                    } else {
+                        i18n::cached()
+                    })
+                );
             } else {
-                println!("[minstall-jni] ClassLoader global ref 失败");
+                println!("{}", i18n::loader_reference());
             }
         } else {
-            println!("[minstall-jni] getClassLoader 返回值解析失败");
+            println!("{}", i18n::loader_result());
         }
     } else {
-        println!("[minstall-jni] getClassLoader 调用失败");
+        println!("{}", i18n::loader_call());
     }
 }
 
@@ -126,7 +128,7 @@ pub struct AndroidStream {
 impl AndroidStream {
     fn from_fd(fd: i32) -> Result<Self, BleError> {
         if fd < 0 {
-            return Err(BleError::ConnectFailed("Android 蓝牙 fd 无效".into()));
+            return Err(BleError::ConnectFailed(i18n::bad_fd().into()));
         }
         let write_fd = fd;
 
@@ -161,7 +163,12 @@ impl AndroidStream {
             }
             // 注意：不 close fd（所有权在 Kotlin BluetoothSocket）
         });
-        Ok(Self { rx, write_fd, stop, reader: Some(reader) })
+        Ok(Self {
+            rx,
+            write_fd,
+            stop,
+            reader: Some(reader),
+        })
     }
 
     /// 调 Kotlin BleRfcomm.close() 关闭 socket（fd 归 Kotlin，由它正常 close）。
@@ -181,14 +188,14 @@ impl AndroidStream {
     fn jni_connect(address: &str) -> Result<i32, BleError> {
         let vm = JAVA_VM
             .get()
-            .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+            .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
         let mut env = vm
             .attach_current_thread()
-            .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
+            .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
         let class = find_app_class(&mut env, "com/minstall/app/BleRfcomm")?;
         let jaddr = env
             .new_string(address)
-            .map_err(|e| BleError::ConnectFailed(format!("JNI 字符串失败: {e}")))?;
+            .map_err(|e| BleError::ConnectFailed(i18n::jni_string(e)))?;
         let jaddr_obj: jni::objects::JObject = jaddr.into();
         let fd = env
             .call_static_method(
@@ -197,9 +204,9 @@ impl AndroidStream {
                 "(Ljava/lang/String;)I",
                 &[JValue::Object(&jaddr_obj)],
             )
-            .map_err(|e| BleError::ConnectFailed(format!("JNI 调 connect 失败: {e}")))?
+            .map_err(|e| BleError::ConnectFailed(i18n::jni_connect(e)))?
             .i()
-            .map_err(|e| BleError::ConnectFailed(format!("JNI 返回值失败: {e}")))?;
+            .map_err(|e| BleError::ConnectFailed(i18n::jni_result(e)))?;
         Ok(fd)
     }
 }
@@ -281,7 +288,11 @@ pub struct Manager {
 
 impl Manager {
     pub fn new() -> Self {
-        Self { stream: None, session: None, seq: 0 }
+        Self {
+            stream: None,
+            session: None,
+            seq: 0,
+        }
     }
 
     /// 建立 RFCOMM 连接（JNI 调 Kotlin）。需 Android 蓝牙权限（BLUETOOTH_CONNECT）。
@@ -304,7 +315,7 @@ impl Manager {
     pub fn stream_mut(&mut self) -> Result<&mut AndroidStream, BleError> {
         self.stream
             .as_mut()
-            .ok_or_else(|| BleError::ConnectFailed("未连接".into()))
+            .ok_or_else(|| BleError::ConnectFailed(i18n::disconnected().into()))
     }
 
     pub fn set_session(&mut self, session: AuthSession) {
@@ -314,7 +325,7 @@ impl Manager {
     pub fn session(&self) -> Result<AuthSession, BleError> {
         self.session
             .clone()
-            .ok_or_else(|| BleError::AuthFailed("尚未认证（请先连接并输入 authkey）".into()))
+            .ok_or_else(|| BleError::AuthFailed(i18n::not_authenticated().into()))
     }
 
     pub fn seq(&self) -> u8 {

@@ -1,5 +1,6 @@
 //! Vela 快应用 RPK 包解析与安装协议。
 
+use crate::i18n;
 use std::io::{Cursor, Read};
 
 use serde::Deserialize;
@@ -108,29 +109,27 @@ pub(crate) fn parse_quick_app_packages(data: &[u8]) -> Vec<String> {
 
 pub fn parse_rpk(data: &[u8]) -> Result<QuickAppInfo, BleError> {
     let mut archive = ZipArchive::new(Cursor::new(data))
-        .map_err(|error| BleError::FileError(format!("无效的 RPK ZIP 包: {error}")))?;
+        .map_err(|error| BleError::FileError(i18n::zip(error)))?;
     let mut file = archive
         .by_name("manifest.json")
-        .map_err(|error| BleError::FileError(format!("RPK 缺少 manifest.json: {error}")))?;
+        .map_err(|error| BleError::FileError(i18n::manifest_missing(error)))?;
     if file.size() > MAX_MANIFEST_SIZE {
-        return Err(BleError::FileError("RPK manifest.json 过大".into()));
+        return Err(BleError::FileError(i18n::manifest_large().into()));
     }
 
     let mut manifest_data = String::new();
     file.read_to_string(&mut manifest_data)
-        .map_err(|error| BleError::FileError(format!("读取 RPK manifest.json 失败: {error}")))?;
+        .map_err(|error| BleError::FileError(i18n::manifest_read(error)))?;
     let manifest: Manifest = serde_json::from_str(&manifest_data)
-        .map_err(|error| BleError::FileError(format!("解析 RPK manifest.json 失败: {error}")))?;
+        .map_err(|error| BleError::FileError(i18n::manifest_parse(error)))?;
     if manifest.package.trim().is_empty() || manifest.name.trim().is_empty() {
-        return Err(BleError::FileError(
-            "RPK manifest 缺少应用包名或名称".into(),
-        ));
+        return Err(BleError::FileError(i18n::manifest_name().into()));
     }
     if manifest.version_name.trim().is_empty() {
-        return Err(BleError::FileError("RPK manifest 缺少版本名称".into()));
+        return Err(BleError::FileError(i18n::manifest_version().into()));
     }
     if !manifest.device_type_list.iter().any(|kind| kind == "watch") {
-        return Err(BleError::FileError("RPK 不是 watch 快应用".into()));
+        return Err(BleError::FileError(i18n::not_watch().into()));
     }
 
     Ok(QuickAppInfo {
@@ -171,7 +170,7 @@ where
         if tokio::time::Instant::now() >= deadline {
             return Err(BleError::PushFailed {
                 chunk: 0,
-                detail: format!("等待 {label} 超时"),
+                detail: i18n::timeout(label),
             });
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), channel.read_more()).await
@@ -180,7 +179,7 @@ where
             Ok(Ok(false)) => {
                 return Err(BleError::PushFailed {
                     chunk: 0,
-                    detail: format!("等待 {label} 期间 SPP 断开"),
+                    detail: i18n::spp_lost(label),
                 });
             }
             Ok(Err(error)) => return Err(BleError::ConnectFailed(error)),
@@ -195,12 +194,14 @@ where
             if let Some(body) = watchface::protobuf_body(&payload, session) {
                 if let Some(packet) = parse_wear_packet(&body) {
                     eprintln!(
-                        "[minstall] 快应用响应 typ={:?} id={:?} prepare={:?} slice={:?} result={:?}",
-                        packet.typ,
-                        packet.id,
-                        packet.prepare_status,
-                        packet.slice_length,
-                        packet.install_result_code,
+                        "{}",
+                        i18n::app_response(
+                            packet.typ,
+                            packet.id,
+                            packet.prepare_status,
+                            packet.slice_length,
+                            packet.install_result_code
+                        )
                     );
                     if predicate(&packet) {
                         return Ok(packet);
@@ -225,14 +226,14 @@ where
         .await
         .is_err()
     {
-        eprintln!("[minstall] 快应用列表请求发送失败");
+        eprintln!("{}", i18n::app_request());
         return vec![];
     }
 
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(20);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            eprintln!("[minstall] 快应用列表查询超时");
+            eprintln!("{}", i18n::app_timeout());
             return vec![];
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), channel.read_more()).await
@@ -254,7 +255,7 @@ where
             };
             let packages = parse_quick_app_packages(&body);
             if !packages.is_empty() {
-                eprintln!("[minstall] 快应用列表: {packages:?}");
+                eprintln!("{}", i18n::app_list(&packages));
                 return packages;
             }
         }
@@ -310,7 +311,7 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     if data.is_empty() {
-        return Err(BleError::FileError("文件为空".into()));
+        return Err(BleError::FileError(i18n::empty_file().into()));
     }
     let info = parse_rpk(&data)?;
     eprintln!(
@@ -338,14 +339,14 @@ where
                 && packet.id == Some(WP_ID_PREPARE_INSTALL_APP)
                 && packet.prepare_status.is_some()
         },
-        "快应用安装准备响应",
+        i18n::app_prepare(),
         30,
     )
     .await?;
     if prepare.prepare_status != Some(0) {
         return Err(BleError::PushFailed {
             chunk: 0,
-            detail: format!("快应用安装准备失败: {:?}", prepare.prepare_status),
+            detail: i18n::app_prepare_error(prepare.prepare_status),
         });
     }
 
@@ -365,14 +366,14 @@ where
                 && packet.id == Some(WP_ID_MASS_PREPARE)
                 && packet.prepare_status.is_some()
         },
-        "MASS 准备响应",
+        i18n::mass_response(),
         30,
     )
     .await?;
     if mass.prepare_status != Some(0) {
         return Err(BleError::PushFailed {
             chunk: 0,
-            detail: format!("MASS 准备失败: {:?}", mass.prepare_status),
+            detail: i18n::mass_failed(mass.prepare_status),
         });
     }
 
@@ -392,7 +393,7 @@ where
                 && packet.id == Some(WP_ID_REPORT_INSTALL_APP_RESULT)
                 && packet.install_result_code.is_some()
         },
-        "快应用安装结果",
+        i18n::app_result(),
         10,
     )
     .await;
@@ -401,21 +402,21 @@ where
             Some(0) => Ok(PushOutcome::Confirmed),
             Some(code) => Err(BleError::PushFailed {
                 chunk: 0,
-                detail: format!("快应用安装失败，设备返回 code={code}"),
+                detail: i18n::app_failed(code),
             }),
             None => Err(BleError::PushFailed {
                 chunk: 0,
-                detail: "快应用安装结果缺少 code".into(),
+                detail: i18n::app_no_code().into(),
             }),
         },
         Err(error) => {
-            eprintln!("[minstall] 未收到快应用安装结果: {error}");
+            eprintln!("{}", i18n::app_no_result(error));
             let packages = query_installed_packages(&mut channel, session, sequence).await;
             if packages.iter().any(|package| package == &info.package) {
-                eprintln!("[minstall] 快应用列表确认已安装: {}", info.package);
+                eprintln!("{}", i18n::app_confirm(info.package));
                 Ok(PushOutcome::Confirmed)
             } else {
-                eprintln!("[minstall] 快应用列表未确认安装: {}", info.package);
+                eprintln!("{}", i18n::app_unconfirmed(info.package));
                 Ok(PushOutcome::Transferred)
             }
         }
@@ -595,6 +596,6 @@ mod tests {
 
         let error = parse_rpk(&rpk).unwrap_err().to_string();
 
-        assert!(error.contains("watch"));
+        assert!(error.contains(crate::i18n::not_watch()));
     }
 }
