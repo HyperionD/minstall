@@ -194,14 +194,12 @@ where
             if let Some(body) = watchface::protobuf_body(&payload, session) {
                 if let Some(packet) = parse_wear_packet(&body) {
                     eprintln!(
-                        "{}",
-                        i18n::app_response(
-                            packet.typ,
-                            packet.id,
-                            packet.prepare_status,
-                            packet.slice_length,
-                            packet.install_result_code
-                        )
+                        "[minstall] Quick App response typ={:?} id={:?} prepare={:?} slice={:?} result={:?}",
+                        packet.typ,
+                        packet.id,
+                        packet.prepare_status,
+                        packet.slice_length,
+                        packet.install_result_code,
                     );
                     if predicate(&packet) {
                         return Ok(packet);
@@ -226,14 +224,14 @@ where
         .await
         .is_err()
     {
-        eprintln!("{}", i18n::app_request());
+        eprintln!("[minstall] Could not request Quick App list");
         return vec![];
     }
 
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(20);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            eprintln!("{}", i18n::app_timeout());
+            eprintln!("[minstall] Quick App list request timed out");
             return vec![];
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), channel.read_more()).await
@@ -255,7 +253,7 @@ where
             };
             let packages = parse_quick_app_packages(&body);
             if !packages.is_empty() {
-                eprintln!("{}", i18n::app_list(&packages));
+                eprintln!("[minstall] Quick App list: {packages:?}");
                 return packages;
             }
         }
@@ -385,17 +383,21 @@ where
         on_progress,
     )
     .await?;
-    let result = wait_for_packet(
-        &mut channel,
-        session,
-        |packet| {
-            packet.typ == Some(WEARPACKET_TYPE_THIRDPARTY_APP)
-                && packet.id == Some(WP_ID_REPORT_INSTALL_APP_RESULT)
-                && packet.install_result_code.is_some()
-        },
-        i18n::app_result(),
-        10,
-    )
+    let result = i18n::for_log(async {
+        wait_for_packet(
+            &mut channel,
+            session,
+            |packet| {
+                packet.typ == Some(WEARPACKET_TYPE_THIRDPARTY_APP)
+                    && packet.id == Some(WP_ID_REPORT_INSTALL_APP_RESULT)
+                    && packet.install_result_code.is_some()
+            },
+            i18n::app_result(),
+            10,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    })
     .await;
     match result {
         Ok(packet) => match packet.install_result_code {
@@ -410,13 +412,19 @@ where
             }),
         },
         Err(error) => {
-            eprintln!("{}", i18n::app_no_result(error));
+            eprintln!("[minstall] No Quick App installation result received: {error}");
             let packages = query_installed_packages(&mut channel, session, sequence).await;
             if packages.iter().any(|package| package == &info.package) {
-                eprintln!("{}", i18n::app_confirm(info.package));
+                eprintln!(
+                    "[minstall] Quick App list confirms installation: {}",
+                    info.package
+                );
                 Ok(PushOutcome::Confirmed)
             } else {
-                eprintln!("{}", i18n::app_unconfirmed(info.package));
+                eprintln!(
+                    "[minstall] Quick App list did not confirm installation: {}",
+                    info.package
+                );
                 Ok(PushOutcome::Transferred)
             }
         }

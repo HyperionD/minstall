@@ -1,3 +1,4 @@
+import { activity } from "./i18n/activity";
 import { catalogs, readPreference, resolveLanguage, savePreference, type Preference } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -19,7 +20,6 @@ type Messages = (typeof catalogs)["en"];
 type StatusKey = {
   [K in keyof Messages]: Messages[K] extends string ? K : never
 }[keyof Messages];
-type LogEntry = (messages: Messages) => string;
 
 type WatchState = "idle" | "busy" | "progress" | "ok" | "error";
 
@@ -125,7 +125,7 @@ function App() {
   const [installKind, setInstallKind] = useState<InstallKind>("watchface");
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [progress, setProgress] = useState<Progress>({ sent: 0, total: 0 });
-  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -139,14 +139,14 @@ function App() {
   const logRef = useRef<HTMLDivElement>(null);
   const isAndroid = /Android/i.test(navigator.userAgent);
 
-  const log = (entry: LogEntry) => {
+  const log = (entry: string) => {
     setLogs((previous) => [...previous, entry]);
   };
 
   const applyPickedFile = (picked: string) => {
     setBinPath(picked);
     setInstallKind(isQuickAppPath(picked) ? "quickapp" : "watchface");
-    log((t) => t.selected(picked));
+    log(activity.selected(picked));
   };
 
   // 日志自动滚到底
@@ -205,7 +205,7 @@ function App() {
       setProgress(e.payload);
       setWatchState("progress");
 
-      log((t) => t.progress(e.payload.sent, e.payload.total));
+      log(activity.progress(e.payload.sent, e.payload.total));
     });
     return () => {
       un.then((f) => f());
@@ -283,7 +283,7 @@ function App() {
       setDevices(found);
       setWatchState("idle");
       setWatchStatus("waiting");
-      log((t) => t.scanned(found.length));
+      log(activity.scanned(found.length));
     } catch (e) {
       setError(String(e));
       setWatchState("error");
@@ -304,10 +304,10 @@ function App() {
     setWatchStatus("connecting");
     try {
       await invoke("connect", { address });
-      log((t) => t.connectedTo(address));
+      log(activity.connectedTo(address));
       setWatchStatus("authenticating");
       await invoke("authenticate", { authkey });
-      log((t) => t.authenticated);
+      log(activity.authenticated);
       // MAC 可普通持久化；authkey 仅在用户同意时写入系统安全存储。
       try {
         localStorage.setItem("minstall.lastMac", address);
@@ -317,7 +317,7 @@ function App() {
       try {
         if (rememberAuthkey) {
           await invoke("save_authkey", { authkey });
-          log((t) => t.saved);
+          log(activity.saved);
         } else {
           await invoke("clear_saved_authkey");
         }
@@ -330,9 +330,9 @@ function App() {
       try {
         const st = await invoke<StorageInfo>("get_storage_info");
         setStorage(st);
-        log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
+        log(activity.storageLog(fmtMB(st.used), fmtMB(st.total)));
       } catch (e) {
-        log((t) => t.storageFailed(e));
+        log(activity.storageFailed(e));
       }
       setScreen("install");
     } catch (e) {
@@ -385,9 +385,9 @@ function App() {
     try {
       const st = await invoke<StorageInfo>("get_storage_info");
       setStorage(st);
-      log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
+      log(activity.storageLog(fmtMB(st.used), fmtMB(st.total)));
     } catch (e) {
-      log((t) => t.storageFailed(e));
+      log(activity.storageFailed(e));
     }
   };
 
@@ -410,12 +410,12 @@ function App() {
       const name = binPath.split(/[\\/]/).pop() ?? binPath;
       const kind = installKind === "quickapp" ? "quickApp" : "face";
       if (outcome === "confirmed") {
-        log((t) => t.confirmed(t[kind]));
+        log(activity.confirmed(catalogs.en[kind]));
         setSuccess(t.installedName(t[kind], name));
         setWatchState("ok");
         setWatchStatus("installed");
       } else {
-        log((t) => t.transferredLog(t[kind]));
+        log(activity.transferredLog(catalogs.en[kind]));
         setSuccess(t.transferredName(t[kind], name));
         setWatchState("ok");
         setWatchStatus("transferred");
@@ -424,7 +424,7 @@ function App() {
       try {
         const st = await invoke<StorageInfo>("get_storage_info");
         setStorage(st);
-        log((t) => t.storageLog(fmtMB(st.used), fmtMB(st.total)));
+        log(activity.storageLog(fmtMB(st.used), fmtMB(st.total)));
       } catch {
         // 存储刷新失败不影响结果
       }
@@ -741,7 +741,7 @@ function App() {
             ) : (
               logs.map((entry, i) => (
                 <div key={i} className="log-term__line">
-                  {entry(t)}
+                  {entry}
                 </div>
               ))
             )}

@@ -419,14 +419,20 @@ where
             t_ack.elapsed()
         );
     }
-    eprintln!("{}", i18n::uploaded(total, t_upload.elapsed()));
+    eprintln!(
+        "[minstall] MASS uploaded {total} chunks in {:?}",
+        t_upload.elapsed()
+    );
     seq = data_seq; // 上传后的下一个 seq（结尾统一写回 seq_ref）
     let avg_wait = if ack_waits.is_empty() {
         0.0
     } else {
         ack_waits.iter().map(|d| d.as_secs_f64()).sum::<f64>() / ack_waits.len() as f64
     };
-    eprintln!("{}", i18n::ack_average(avg_wait, ack_waits.len()));
+    eprintln!(
+        "[minstall] Average ACK wait per batch {avg_wait:.3}s ({} batches)",
+        ack_waits.len()
+    );
 
     // 4) 确认安装结果：等手环推送 InstallResult（id=5，code 2/3 成功）短时间；
     //    手环经常不推（真机多次验证），故仅短等待，未收到即返回「已传输」，
@@ -451,19 +457,21 @@ where
             *seq_ref = seq;
             return Ok(PushOutcome::Confirmed);
         }
-        eprintln!("{}", i18n::unsuccessful(code));
+        eprintln!("[minstall] InstallResult code={code} (unsuccessful)");
     } else {
-        eprintln!("{}", i18n::no_result());
+        eprintln!(
+            "[minstall] No InstallResult after 10 seconds. The band often omits it. Ending wait."
+        );
     }
     // 快速查一次列表：能确认就报已安装，查不到也不阻塞（返回已传输）
     let wp_id = parse_watchface_id(&data)?;
     let ids = query_installed_ids(&mut ch, session, &mut seq).await;
-    eprintln!("{}", i18n::face_count(ids.len()));
+    eprintln!("[minstall] Found {} watch faces", ids.len());
     let found = ids.iter().any(|id| id == &wp_id);
     if found {
-        eprintln!("{}", i18n::face_confirm(&wp_id));
+        eprintln!("[minstall] ★ Watch face list confirms installation of {wp_id}");
     } else {
-        eprintln!("{}", i18n::face_unconfirmed(&wp_id));
+        eprintln!("[minstall] {wp_id} is not listed yet. The band may still be saving it. Marked as transferred.");
     }
     // seq 由调用方维护（已通过 &mut seq 递增），此处直接返回结果
     *seq_ref = seq; // 写回会话 seq（供后续查询/安装复用，避免 seq 冲突）
@@ -485,21 +493,24 @@ where
 {
     let frame = build_protobuf_frame(*seq, &encode_get_installed_list(), true, &session.enc_key);
     *seq = seq.wrapping_add(1);
-    eprintln!("{}", i18n::list_send(seq.wrapping_sub(1)));
+    eprintln!(
+        "[minstall] Sending GET_INSTALLED_LIST seq={}",
+        seq.wrapping_sub(1)
+    );
     if ch.write(&frame).await.is_err() {
-        eprintln!("{}", i18n::list_write());
+        eprintln!("[minstall] GET_INSTALLED_LIST write failed");
         return vec![];
     }
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(10);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            eprintln!("{}", i18n::list_wait());
+            eprintln!("[minstall] GET_INSTALLED_LIST response timed out");
             return vec![];
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), ch.read_more()).await {
             Ok(Ok(true)) => {}
             Ok(Ok(false)) | Ok(Err(_)) => {
-                eprintln!("{}", i18n::list_failed());
+                eprintln!("[minstall] GET_INSTALLED_LIST read failed or connection closed");
                 return vec![];
             }
             Err(_) => continue,
@@ -510,13 +521,19 @@ where
             }
             if let Some(body) = protobuf_body(&payload, session) {
                 if let Some(wp) = parse_wear_packet(&body) {
-                    eprintln!("{}", i18n::packet(wp.typ, wp.id));
+                    eprintln!(
+                        "[minstall] Received WearPacket typ={:?} id={:?}",
+                        wp.typ, wp.id
+                    );
                     if wp.typ == Some(WEARPACKET_TYPE_WATCH_FACE)
                         && wp.id == Some(WP_ID_GET_INSTALLED_LIST)
                     {
                         let ids = parse_watchface_list(&body);
-                        eprintln!("{}", i18n::parsed(ids.len(), &ids));
-                        eprintln!("{}", i18n::raw(hex_prefix(&body, 256)));
+                        eprintln!("[minstall] Parsed {} watch faces: {:?}", ids.len(), ids);
+                        eprintln!(
+                            "[minstall] Raw response body in hex (first 256 bytes): {}",
+                            hex_prefix(&body, 256)
+                        );
                         return ids;
                     }
                 }
@@ -652,7 +669,7 @@ where
         }
         if target_received {
             ch.acc.requeue(&keep);
-            eprintln!("{}", i18n::ack_received(seq_target));
+            eprintln!("[minstall] Received ACK seq={seq_target}");
             return Ok(());
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;

@@ -1,34 +1,6 @@
 use super::*;
 
 message!(
-    storage_unauth(e: impl Display),
-    "[minstall] get_storage_info: not authenticated {}",
-    "[minstall] get_storage_info: nicht authentifiziert {}",
-    "[minstall] get_storage_info: 未认证 {}"
-);
-
-message!(
-    storage_disconnected(e: impl Display),
-    "[minstall] get_storage_info: no connection {}",
-    "[minstall] get_storage_info: keine Verbindung {}",
-    "[minstall] get_storage_info: 无连接 {}"
-);
-
-message!(
-    storage_start(seq: impl Display),
-    "[minstall] get_storage_info: starting query (seq={})",
-    "[minstall] get_storage_info: starte Abfrage (seq={})",
-    "[minstall] get_storage_info: 开始查询 (seq={})"
-);
-
-message!(
-    storage_failed(e: impl Display),
-    "[minstall] get_storage_info failed: {}",
-    "[minstall] get_storage_info fehlgeschlagen: {}",
-    "[minstall] get_storage_info: 失败 {}"
-);
-
-message!(
     retrieve_task(error: impl Display),
     "Key retrieval task failed: {}",
     "Schlüsselabruf fehlgeschlagen: {}",
@@ -103,13 +75,6 @@ message!(
     "Key retrieval task failed: {}",
     "Schlüsselabruf fehlgeschlagen: {}",
     "authkey 读取任务失败: {}"
-);
-
-message!(
-    key_status(status: impl Display),
-    "[minstall] read_authkey status: {}",
-    "[minstall] read_authkey Status: {}",
-    "[minstall] read_authkey 状态: {}"
 );
 
 message!(

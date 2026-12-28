@@ -172,7 +172,7 @@ where
     if !verify_watch_hmac(&dec_key, &wnonce16, &phone_nonce, &watch_hmac) {
         return Err(BleError::AuthFailed(i18n::hmac_failed().into()));
     }
-    log_stub(i18n::hmac_ok());
+    log_stub("Band HMAC verified");
 
     // 5) AuthStep3（明文，seq=1；encryptV1 counter=0）
     let info_bytes = encode_auth_device_info(
@@ -203,7 +203,7 @@ where
         10,
     )
     .await?;
-    log_stub(i18n::auth_ok());
+    log_stub("Authentication successful");
 
     Ok(Session {
         enc_key,

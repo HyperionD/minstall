@@ -40,7 +40,18 @@ pub fn set_language(language: String) {
     LANGUAGE.store(parse(&language) as u8, Ordering::Relaxed);
 }
 
+// Only log-only operations opt in. Never change the global UI language
+// while an async operation is suspended or running on another worker.
+tokio::task_local! { static LOG_LANGUAGE: Language; }
+
+pub(crate) async fn for_log<T>(operation: impl std::future::Future<Output = T>) -> T {
+    LOG_LANGUAGE.scope(Language::En, operation).await
+}
+
 fn current() -> Language {
+    if let Ok(language) = LOG_LANGUAGE.try_with(|language| *language) {
+        return language;
+    }
     match LANGUAGE.load(Ordering::Relaxed) {
         id if id == Language::De as u8 => Language::De,
         id if id == Language::Zh as u8 => Language::Zh,
@@ -90,6 +101,22 @@ pub use storage::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn logs_use_english_without_changing_ui_messages() {
+        LOG_LANGUAGE
+            .scope(Language::De, async {
+                assert_eq!(empty_file(), "Datei ist leer");
+                let text = for_log(async {
+                    tokio::task::yield_now().await;
+                    file_error(empty_file())
+                })
+                .await;
+                assert_eq!(text, "File error: File is empty");
+                assert_eq!(empty_file(), "Datei ist leer");
+            })
+            .await;
+    }
+
     #[test]
     fn regional_locales_and_fallback() {
         assert_eq!(parse("de_AT.UTF-8"), Language::De);

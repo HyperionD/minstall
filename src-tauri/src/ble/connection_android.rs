@@ -94,21 +94,17 @@ pub extern "system" fn Java_com_minstall_app_BleRfcomm_initJni(mut env: JNIEnv, 
             if let Ok(gref) = env.new_global_ref(loader_obj) {
                 let cached = APP_CLASSLOADER.set(gref).is_ok();
                 println!(
-                    "{}",
-                    i18n::loader_cache(if cached {
-                        i18n::ready()
-                    } else {
-                        i18n::cached()
-                    })
+                    "[minstall-jni] ClassLoader cache {}",
+                    if cached { "Ready" } else { "Already cached" }
                 );
             } else {
-                println!("{}", i18n::loader_reference());
+                println!("[minstall-jni] Could not create global ClassLoader reference");
             }
         } else {
-            println!("{}", i18n::loader_result());
+            println!("[minstall-jni] Could not parse getClassLoader result");
         }
     } else {
-        println!("{}", i18n::loader_call());
+        println!("[minstall-jni] getClassLoader call failed");
     }
 }
 

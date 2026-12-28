@@ -100,7 +100,7 @@ impl Manager {
             .device(addr)
             .map_err(|e| BleError::ConnectFailed(e.to_string()))?;
         if !device.is_paired().await.unwrap_or(false) {
-            eprintln!("{}", i18n::pair());
+            eprintln!("[minstall] Device not paired. Starting pairing. Confirm the prompt...");
             let _ = device.pair().await;
         }
 
@@ -128,10 +128,10 @@ impl Manager {
         if !device.is_connected().await.unwrap_or(false) {
             match device.connect().await {
                 Ok(()) => eprintln!("[minstall] Device.Connect() OK"),
-                Err(e) => eprintln!("{}", i18n::device_connect(e)),
+                Err(e) => eprintln!("[minstall] Device.Connect() failed: {e}"),
             }
         } else {
-            eprintln!("{}", i18n::already_connected());
+            eprintln!("[minstall] Already connected. Skipping Connect()");
         }
         for _ in 0..20 {
             if device.is_connected().await.unwrap_or(false) {
@@ -150,7 +150,7 @@ impl Manager {
             .await
         {
             Ok(()) => {}
-            Err(e) => eprintln!("{}", i18n::profile_error(e)),
+            Err(e) => eprintln!("[minstall] ConnectProfile returned an error (ignored while waiting for ConnectRequest): {e}"),
         }
 
         // 6) 等 ConnectRequest（fd）→ accept 为 Stream（需要可变借用 profile）

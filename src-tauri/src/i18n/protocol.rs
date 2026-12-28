@@ -57,24 +57,10 @@ message!(
 );
 
 message!(
-    hmac_ok,
-    "Band HMAC verified",
-    "HMAC des Bands geprüft",
-    "watch HMAC 验证通过"
-);
-
-message!(
     auth_complete,
     "Authentication complete",
     "Abschluss der Authentifizierung",
     "认证完成"
-);
-
-message!(
-    auth_ok,
-    "Authentication successful",
-    "Authentifizierung erfolgreich",
-    "认证成功"
 );
 
 message!(

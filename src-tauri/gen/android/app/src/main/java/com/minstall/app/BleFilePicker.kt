@@ -28,7 +28,7 @@ object BleFilePicker {
         synchronized(this) {
             val prefs = getPrefs(ctx)
             if (hasLiveRequest(prefs)) {
-                Log.w(TAG, "已有文件选择请求进行中")
+                Log.w(TAG, "File selection already in progress")
                 return false
             }
             prefs.edit()
@@ -52,7 +52,7 @@ object BleFilePicker {
         val ctx = AppContext.ctx ?: return
         val requestId = getPrefs(ctx).getLong(KEY_ACTIVE_REQUEST, NO_REQUEST)
         if (requestId == NO_REQUEST) {
-            Log.w(TAG, "忽略没有对应请求的文件选择结果")
+            Log.w(TAG, "Ignoring file selection without a matching request")
             return
         }
         if (uri == null) {
@@ -62,7 +62,7 @@ object BleFilePicker {
         try {
             val name = persistAndGetName(ctx, uri)
             saveTerminalResult(ctx, requestId, resultJson("selected", "path", name))
-            Log.i(TAG, "已持久授权并记录: $name (requestId=$requestId)")
+            Log.i(TAG, "Saved persistent access to $name (requestId=$requestId)")
         } catch (error: Exception) {
             completeWithError(requestId, "picker_save:${error.message}")
         }
@@ -98,14 +98,14 @@ object BleFilePicker {
             return try {
                 ctx.contentResolver.openInputStream(Uri.parse(uriString))?.use { it.readBytes() }
             } catch (error: Exception) {
-                Log.w(TAG, "读取 URI 失败($name): ${error.message}")
+                Log.w(TAG, "Could not read URI ($name): ${error.message}")
                 null
             }
         }
         return try {
             java.io.File(name).readBytes()
         } catch (error: Exception) {
-            Log.w(TAG, "读取文件失败($name): ${error.message}")
+            Log.w(TAG, "Could not read file ($name): ${error.message}")
             null
         }
     }

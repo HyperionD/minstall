@@ -61,11 +61,16 @@ pub async fn authenticate(state: State<'_, SharedManager>, authkey: String) -> R
 /// 查询手环存储使用（需已连接并认证）。
 #[tauri::command]
 pub async fn get_storage_info(state: State<'_, SharedManager>) -> Result<StorageInfo, String> {
+    // Storage query failures are shown only in the activity log.
+    i18n::for_log(storage_info(state)).await
+}
+
+async fn storage_info(state: State<'_, SharedManager>) -> Result<StorageInfo, String> {
     let mut mgr = state.inner().lock().await;
     let session = match mgr.session() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{}", i18n::storage_unauth(&e));
+            eprintln!("[minstall] get_storage_info: not authenticated {e}");
             return Err(e.to_string());
         }
     };
@@ -73,11 +78,11 @@ pub async fn get_storage_info(state: State<'_, SharedManager>) -> Result<Storage
     let stream = match mgr.stream_mut() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{}", i18n::storage_disconnected(&e));
+            eprintln!("[minstall] get_storage_info: no connection {e}");
             return Err(e.to_string());
         }
     };
-    eprintln!("{}", i18n::storage_start(seq));
+    eprintln!("[minstall] get_storage_info: starting query (seq={seq})");
     match watchface::query_storage(stream, &session, &mut seq).await {
         Ok((used, total)) => {
             mgr.advance_seq(seq);
@@ -85,7 +90,7 @@ pub async fn get_storage_info(state: State<'_, SharedManager>) -> Result<Storage
             Ok(StorageInfo { used, total })
         }
         Err(e) => {
-            eprintln!("{}", i18n::storage_failed(&e));
+            eprintln!("[minstall] get_storage_info failed: {e}");
             Err(e.to_string())
         }
     }
@@ -258,7 +263,7 @@ pub async fn read_authkey() -> Result<String, String> {
     } else {
         val.as_str()
     };
-    eprintln!("{}", i18n::key_status(status));
+    eprintln!("[minstall] read_authkey status: {status}");
     Ok(val)
 }
 

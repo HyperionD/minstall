@@ -106,38 +106,10 @@ message!(
 );
 
 message!(
-    pair,
-    "[minstall] Device not paired. Starting pairing. Confirm the prompt...",
-    "[minstall] Gerät nicht gekoppelt. Bitte Kopplung bestätigen…",
-    "[minstall] 设备未配对，发起配对（请在弹窗确认）..."
-);
-
-message!(
     profile(e: impl Display),
     "Could not register SPP profile: {}",
     "SPP-Profil konnte nicht registriert werden: {}",
     "注册 SPP Profile 失败: {}"
-);
-
-message!(
-    device_connect(e: impl Display),
-    "[minstall] Device.Connect() failed: {}",
-    "[minstall] Device.Connect() fehlgeschlagen: {}",
-    "[minstall] Device.Connect() 失败: {}"
-);
-
-message!(
-    already_connected,
-    "[minstall] Already connected. Skipping Connect()",
-    "[minstall] Bereits verbunden. Connect() wird übersprungen.",
-    "[minstall] 设备已连接，跳过 Connect()"
-);
-
-message!(
-    profile_error(e: impl Display),
-    "[minstall] ConnectProfile returned an error (ignored while waiting for ConnectRequest): {}",
-    "[minstall] ConnectProfile-Fehler (beim Warten auf ConnectRequest ignoriert): {}",
-    "[minstall] ConnectProfile 返回错误（忽略，等待 ConnectRequest）: {}"
 );
 
 message!(
@@ -203,43 +175,6 @@ message!(
     "JNI loadClass returned an error: {}",
     "JNI loadClass meldet Fehler: {}",
     "JNI loadClass 返回失败: {}"
-);
-
-message!(
-    loader_cache(value0: impl Display),
-    "[minstall-jni] ClassLoader cache {}",
-    "[minstall-jni] ClassLoader-Cache: {}",
-    "[minstall-jni] ClassLoader 缓存 {}"
-);
-
-message!(ready, "Ready", "Bereit", "成功");
-
-message!(
-    cached,
-    "Already cached",
-    "Bereits gespeichert",
-    "重复调用（已缓存）"
-);
-
-message!(
-    loader_reference,
-    "[minstall-jni] Could not create global ClassLoader reference",
-    "[minstall-jni] Globale ClassLoader-Referenz konnte nicht erstellt werden",
-    "[minstall-jni] ClassLoader global ref 失败"
-);
-
-message!(
-    loader_result,
-    "[minstall-jni] Could not parse getClassLoader result",
-    "[minstall-jni] Ungültiges getClassLoader-Ergebnis",
-    "[minstall-jni] getClassLoader 返回值解析失败"
-);
-
-message!(
-    loader_call,
-    "[minstall-jni] getClassLoader call failed",
-    "[minstall-jni] getClassLoader fehlgeschlagen",
-    "[minstall-jni] getClassLoader 调用失败"
 );
 
 message!(

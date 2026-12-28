@@ -21,7 +21,7 @@
 
 应用默认跟随系统语言，支持中文、英语和德语，其他语言回退到英语。顶部的语言菜单会记住手动选择。选“跟随系统”即可清除偏好。系统文件选择器和权限对话框中的系统按钮由操作系统翻译。
 
-The language menu remembers your choice on this device. Choose **System default** to clear it. The app uses the WebView locale and falls back to English. The standalone Linux tools use the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`.
+The language menu remembers your choice on this device. Choose **System default** to clear it. The app uses the WebView locale and falls back to English. The activity log and technical diagnostics stay in English. External error details retain their original wording. The standalone Linux tools use the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`.
 
 Die Sprachauswahl wird auf diesem Gerät gespeichert. Mit **Systemsprache** entfernst du die Auswahl. Bei nicht unterstützten Systemsprachen verwendet die App Englisch.
 

@@ -1,3 +1,4 @@
+import { activity } from "../src/i18n/activity.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { catalogs, readPreference, resolveLanguage, savePreference } from "../src/i18n/index.ts";
@@ -39,7 +40,7 @@ test("catalogs have the same keys and preserve user data", () => {
   for (const messages of Object.values(catalogs)) {
     assert.deepEqual(Object.keys(messages).sort(), Object.keys(catalogs.en).sort());
     const filename = "表盘 {name} Ä.bin";
-    assert.ok(messages.selected(filename).includes(filename));
+    assert.ok(activity.selected(filename).includes(filename));
     assert.ok(messages.transferredName(messages.face, filename).includes(filename));
   }
 });

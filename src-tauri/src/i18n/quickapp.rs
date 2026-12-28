@@ -56,40 +56,6 @@ message!(
     "RPK 不是 watch 快应用"
 );
 
-message!(
-    app_response(
-        value0: impl Debug,
-        value1: impl Debug,
-        value2: impl Debug,
-        value3: impl Debug,
-        value4: impl Debug,
-    ),
-    "[minstall] Quick App response typ={:?} id={:?} prepare={:?} slice={:?} result={:?}",
-    "[minstall] Quick-App-Antwort typ={:?} id={:?} prepare={:?} slice={:?} result={:?}",
-    "[minstall] 快应用响应 typ={:?} id={:?} prepare={:?} slice={:?} result={:?}"
-);
-
-message!(
-    app_request,
-    "[minstall] Could not request Quick App list",
-    "[minstall] Quick-App-Liste konnte nicht angefordert werden",
-    "[minstall] 快应用列表请求发送失败"
-);
-
-message!(
-    app_timeout,
-    "[minstall] Quick App list request timed out",
-    "[minstall] Zeitüberschreitung beim Abrufen der Quick-App-Liste",
-    "[minstall] 快应用列表查询超时"
-);
-
-message!(
-    app_list(packages: impl Debug),
-    "[minstall] Quick App list: {:?}",
-    "[minstall] Quick-App-Liste: {:?}",
-    "[minstall] 快应用列表: {:?}"
-);
-
 message!(empty_file, "File is empty", "Datei ist leer", "文件为空");
 
 message!(
@@ -139,25 +105,4 @@ message!(
     "Missing Quick App installation result code",
     "Ergebniscode der Quick-App-Installation fehlt",
     "快应用安装结果缺少 code"
-);
-
-message!(
-    app_no_result(error: impl Display),
-    "[minstall] No Quick App installation result received: {}",
-    "[minstall] Kein Ergebnis der Quick-App-Installation erhalten: {}",
-    "[minstall] 未收到快应用安装结果: {}"
-);
-
-message!(
-    app_confirm(value0: impl Display),
-    "[minstall] Quick App list confirms installation: {}",
-    "[minstall] Quick-App-Liste bestätigt Installation: {}",
-    "[minstall] 快应用列表确认已安装: {}"
-);
-
-message!(
-    app_unconfirmed(value0: impl Display),
-    "[minstall] Quick App list did not confirm installation: {}",
-    "[minstall] Quick-App-Liste bestätigt Installation nicht: {}",
-    "[minstall] 快应用列表未确认安装: {}"
 );
