@@ -17,6 +17,22 @@
 - 💾 手环存储用量查询
 - 🎨 深色 / 浅色双主题
 
+## 界面语言 / Localization
+
+应用默认跟随系统语言，支持中文、英语、德语、西班牙语和法语，其他语言回退到英语。顶部的语言菜单会记住手动选择。选“跟随系统”即可清除偏好。系统文件选择器和权限对话框中的系统按钮由操作系统翻译。
+
+The language menu remembers your choice on this device. Choose **System default** to clear it. The app uses the WebView locale and falls back to English. The activity log and technical diagnostics stay in English. External error details retain their original wording. The standalone Linux tools use the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`.
+
+Die Sprachauswahl wird auf diesem Gerät gespeichert. Mit **Systemsprache** entfernst du die Auswahl. Bei nicht unterstützten Systemsprachen verwendet die App Englisch.
+
+### Adding a language
+
+1. Copy `locales/en.json` to a new file such as `locales/it.json` or `locales/pt-BR.json`. Use a BCP 47 language tag as the filename and set `name` to the language’s name in that language.
+2. Translate the values in `ui` and `backend`. Keep keys, protocol identifiers and placeholders like `{name}`, `{0}` and `{0:?}` unchanged. You can move placeholders within a sentence.
+3. Run `node --test tests/i18n.test.mjs` with Node 24 and the checks in [CONTRIBUTING.md](CONTRIBUTING.md). Rebuild the app and check the new language on both screens at a narrow phone width.
+
+Vite discovers the menu entries and Cargo compiles the Rust messages from the same files. No registration step is needed. Locale matching tries the full tag, then its parents, then English.
+
 ## 📸 截图
 
 ### Android：连接手环

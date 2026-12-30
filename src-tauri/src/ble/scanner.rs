@@ -60,7 +60,11 @@ pub async fn scan(timeout_secs: u64) -> Result<Vec<DeviceInfo>, BleError> {
                         ),
                         Err(_) => (String::new(), 0),
                     };
-                    out.push(DeviceInfo { name, address: key, rssi });
+                    out.push(DeviceInfo {
+                        name,
+                        address: key,
+                        rssi,
+                    });
                 }
             }
             Ok(_) => {}
@@ -77,9 +81,21 @@ mod tests {
     #[test]
     fn filters_relevant_devices() {
         let input = vec![
-            DeviceInfo { name: "Xiaomi Smart Band 10 Pro".into(), address: "2C:0D:CF:73:D9:95".into(), rssi: -50 },
-            DeviceInfo { name: "iPhone".into(), address: "AA:BB:CC:DD:EE:FF".into(), rssi: -70 },
-            DeviceInfo { name: "mi band 8".into(), address: "11:22:33:44:55:66".into(), rssi: -60 },
+            DeviceInfo {
+                name: "Xiaomi Smart Band 10 Pro".into(),
+                address: "2C:0D:CF:73:D9:95".into(),
+                rssi: -50,
+            },
+            DeviceInfo {
+                name: "iPhone".into(),
+                address: "AA:BB:CC:DD:EE:FF".into(),
+                rssi: -70,
+            },
+            DeviceInfo {
+                name: "mi band 8".into(),
+                address: "11:22:33:44:55:66".into(),
+                rssi: -60,
+            },
         ];
         let out = filter_relevant(input);
         assert_eq!(out.len(), 2);

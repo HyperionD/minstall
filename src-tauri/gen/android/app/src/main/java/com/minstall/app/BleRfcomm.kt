@@ -76,20 +76,20 @@ object BleRfcomm {
         if (first >= 0) return first
         // 连接失败：若设备已配对，多半是 RFCOMM 被其它 App 占用
         if (device.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) {
-            Log.w("BleRfcomm", "RFCOMM 连接失败，尝试解除配对顶掉占用方...")
+            Log.w("BleRfcomm", "RFCOMM connection failed. Trying to unpair to release the connection...")
             if (removeBond(device)) {
                 // 等待解除完成（官方 App 的连接会被强制断开）
                 waitBondState(device, android.bluetooth.BluetoothDevice.BOND_NONE, 5000)
                 Thread.sleep(300)
                 if (createBond(device)) {
-                    Log.i("BleRfcomm", "重新配对中，请在手机/手环确认...")
+                    Log.i("BleRfcomm", "Pairing again. Confirm on the phone and band...")
                     // 等待配对完成（用户确认弹窗，最长 30s）
                     if (waitBondState(device, android.bluetooth.BluetoothDevice.BOND_BONDED, 30000)) {
-                        Log.i("BleRfcomm", "重新配对完成，重连...")
+                        Log.i("BleRfcomm", "Paired again. Reconnecting...")
                         Thread.sleep(500)
                         return openSocket(device)
                     }
-                    Log.e("BleRfcomm", "重新配对超时/未确认")
+                    Log.e("BleRfcomm", "Pairing timed out or was not confirmed")
                 }
             }
         }

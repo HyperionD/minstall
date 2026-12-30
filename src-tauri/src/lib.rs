@@ -3,6 +3,7 @@
 pub mod ble;
 pub mod commands;
 pub mod events;
+pub mod i18n;
 pub mod protocol;
 pub mod secure_storage;
 
@@ -15,6 +16,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_dialog::init());
     builder
         .invoke_handler(tauri::generate_handler![
+            i18n::set_language,
             commands::scan_devices,
             commands::connect,
             commands::disconnect,
@@ -46,5 +48,5 @@ pub fn run() {
             commands::open_storage_permission_settings,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::startup()));
 }

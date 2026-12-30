@@ -3,6 +3,7 @@
 //! 算法与字节布局的唯一来源 docs/protocol-notes.md 第 4/5 节（POC 真机验证），
 //! 移植自 pocs/auth.py + pocs/install.py，测试用 POC golden 字节交叉验证。
 
+use crate::i18n;
 use aes::Aes128;
 use ccm::aead::{Aead, Payload};
 use ccm::{
@@ -61,7 +62,7 @@ pub fn parse_v2_frame(data: &[u8]) -> Result<Option<(u8, u8, Vec<u8>)>, String> 
         return Ok(None);
     }
     if data[0..2] != V2_PREAMBLE {
-        return Err(format!("preamble 不匹配: {:02x?}", &data[0..2]));
+        return Err(i18n::preamble(&data[0..2]));
     }
     let packet_type = data[2] & 0x0F;
     let seq = data[3];
@@ -72,7 +73,7 @@ pub fn parse_v2_frame(data: &[u8]) -> Result<Option<(u8, u8, Vec<u8>)>, String> 
     }
     let payload = data[V2_HEADER_LEN..V2_HEADER_LEN + payload_len].to_vec();
     if crc16_arc(&payload) != given_crc {
-        return Err(format!("crc16 校验失败: 期望 {given_crc:#06x}"));
+        return Err(i18n::crc(given_crc));
     }
     Ok(Some((packet_type, seq, payload)))
 }
@@ -159,21 +160,14 @@ impl<'a, S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> SppChannel<'a,
 
     pub async fn write(&mut self, data: &[u8]) -> Result<(), String> {
         use tokio::io::AsyncWriteExt;
-        self.stream
-            .write_all(data)
-            .await
-            .map_err(|e| format!("SPP 写入失败: {e}"))
+        self.stream.write_all(data).await.map_err(i18n::spp_write)
     }
 
     /// 读一块原始字节并累积。返回 Ok(true) 有新数据，Ok(false) 连接断开。
     pub async fn read_more(&mut self) -> Result<bool, String> {
         use tokio::io::AsyncReadExt;
         let mut buf = [0u8; 8192];
-        let n = self
-            .stream
-            .read(&mut buf)
-            .await
-            .map_err(|e| format!("SPP 读取失败: {e}"))?;
+        let n = self.stream.read(&mut buf).await.map_err(i18n::spp_read)?;
         if n == 0 {
             return Ok(false);
         }
@@ -288,13 +282,13 @@ pub fn parse_proto_fields(data: &[u8]) -> Result<Vec<(u64, ProtoVal)>, String> {
                 let (len, p) = read_varint(data, pos)?;
                 pos = p;
                 if pos + len as usize > data.len() {
-                    return Err("length-delimited 越界".into());
+                    return Err(i18n::field_bounds().into());
                 }
                 let v = data[pos..pos + len as usize].to_vec();
                 pos += len as usize;
                 fields.push((num, ProtoVal::Bytes(v)));
             }
-            other => return Err(format!("不支持的 wire type {other}")),
+            other => return Err(i18n::wire_type(other)),
         }
     }
     Ok(fields)
@@ -305,7 +299,7 @@ fn read_varint(data: &[u8], mut pos: usize) -> Result<(u64, usize), String> {
     let mut shift = 0;
     loop {
         if pos >= data.len() {
-            return Err("varint 截断".into());
+            return Err(i18n::varint_short().into());
         }
         let b = data[pos];
         pos += 1;
@@ -315,7 +309,7 @@ fn read_varint(data: &[u8], mut pos: usize) -> Result<(u64, usize), String> {
         }
         shift += 7;
         if shift > 63 {
-            return Err("varint 过长".into());
+            return Err(i18n::varint_long().into());
         }
     }
 }
@@ -325,7 +319,8 @@ fn read_varint(data: &[u8], mut pos: usize) -> Result<(u64, usize), String> {
 // ---------------------------------------------------------------------------
 
 fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC key 任意长度");
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::hmac_length()));
     mac.update(msg);
     mac.finalize().into_bytes().to_vec()
 }
@@ -389,8 +384,8 @@ pub fn encrypt_v1(key: &[u8], enc_nonce4: &[u8], counter: u32, payload: &[u8]) -
     nonce[0..4].copy_from_slice(enc_nonce4);
     nonce[4..8].copy_from_slice(&[0u8; 4]);
     nonce[8..12].copy_from_slice(&counter.to_le_bytes());
-    let cipher =
-        <Aes128Ccm4 as ccm::aead::KeyInit>::new_from_slice(key).expect("AES-128 key 16 字节");
+    let cipher = <Aes128Ccm4 as ccm::aead::KeyInit>::new_from_slice(key)
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::aes_length()));
     cipher
         .encrypt(
             Nonce::from_slice(&nonce),
@@ -399,7 +394,7 @@ pub fn encrypt_v1(key: &[u8], enc_nonce4: &[u8], counter: u32, payload: &[u8]) -
                 aad: &[],
             },
         )
-        .expect("CCM 加密")
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::ccm()))
 }
 
 /// AES-128-CTR，key 即 IV（legacy quirk，协议笔记 4 节）。

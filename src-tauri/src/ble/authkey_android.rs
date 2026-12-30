@@ -4,20 +4,22 @@
 //! 返回 hex 字符串；找不到返回空串（前端提示手动输入）。
 
 use super::errors::BleError;
+use crate::i18n;
 
 /// 读取 authkey；找不到返回空串（不视为错误）。
 pub fn read() -> Result<String, BleError> {
     let vm = super::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
     let val_obj = env
         .call_static_method(class, "read", "()Ljava/lang/String;", &[])
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 AuthkeyReader.read 失败: {e}")))?
+        .map_err(|e| BleError::ConnectFailed(i18n::read_key(e)))?
         .l()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 返回值失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::jni_result(e)))?;
     let val: String = env
         .get_string(&jni::objects::JString::from(val_obj))
         .map(|j| j.into())
@@ -28,16 +30,17 @@ pub fn read() -> Result<String, BleError> {
 /// 读取 Android Keystore 中保存的 authkey；未保存时返回 None。
 pub fn read_saved() -> Result<Option<String>, BleError> {
     let vm = super::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
     let val_obj = env
         .call_static_method(class, "readSaved", "()Ljava/lang/String;", &[])
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 AuthkeyReader.readSaved 失败: {e}")))?
+        .map_err(|e| BleError::ConnectFailed(i18n::read_saved(e)))?
         .l()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 返回值失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::jni_result(e)))?;
     let val: String = env
         .get_string(&jni::objects::JString::from(val_obj))
         .map(|j| j.into())
@@ -47,17 +50,18 @@ pub fn read_saved() -> Result<Option<String>, BleError> {
 
 /// 将 authkey 写入 Android Keystore 加密存储。
 pub fn save_saved(value: &str) -> Result<(), BleError> {
-    let normalized = crate::secure_storage::validate_authkey(value)
-        .map_err(BleError::AuthFailed)?;
+    let normalized =
+        crate::secure_storage::validate_authkey(value).map_err(BleError::AuthFailed)?;
     let vm = super::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
     let value_obj = env
         .new_string(normalized)
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 创建 authkey 字符串失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::key_string(e)))?;
     let saved = env
         .call_static_method(
             class,
@@ -65,46 +69,48 @@ pub fn save_saved(value: &str) -> Result<(), BleError> {
             "(Ljava/lang/String;)Z",
             &[(&value_obj).into()],
         )
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 AuthkeyReader.saveSaved 失败: {e}")))?
+        .map_err(|e| BleError::ConnectFailed(i18n::save_key(e)))?
         .z()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 保存结果解析失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::save_result(e)))?;
     if saved {
         Ok(())
     } else {
-        Err(BleError::ConnectFailed("Android Keystore 保存 authkey 失败".into()))
+        Err(BleError::ConnectFailed(i18n::keystore_save().into()))
     }
 }
 
 /// 清除 Android Keystore 加密存储中的 authkey。
 pub fn clear_saved() -> Result<(), BleError> {
     let vm = super::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
     let cleared = env
         .call_static_method(class, "clearSaved", "()Z", &[])
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 AuthkeyReader.clearSaved 失败: {e}")))?
+        .map_err(|e| BleError::ConnectFailed(i18n::clear_key(e)))?
         .z()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 清除结果解析失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::clear_result(e)))?;
     if cleared {
         Ok(())
     } else {
-        Err(BleError::ConnectFailed("清除 Android Keystore authkey 失败".into()))
+        Err(BleError::ConnectFailed(i18n::keystore_remove().into()))
     }
 }
 
 /// 打开系统「所有文件访问」设置页（Android 11+ MANAGE_EXTERNAL_STORAGE）。
 pub fn open_storage_settings() -> Result<(), BleError> {
     let vm = super::connection_android::java_vm_ref()
-        .ok_or_else(|| BleError::ConnectFailed("JavaVM 未初始化（BleRfcomm.init 未调用）".into()))?;
+        .ok_or_else(|| BleError::ConnectFailed(i18n::no_vm().into()))?;
     let mut env = vm
         .attach_current_thread()
-        .map_err(|e| BleError::ConnectFailed(format!("JNI attach 失败: {e}")))?;
-    let class = super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
+        .map_err(|e| BleError::ConnectFailed(i18n::attach(e)))?;
+    let class =
+        super::connection_android::find_app_class(&mut env, "com/minstall/app/AuthkeyReader")?;
     env.call_static_method(class, "openStorageSettings", "()V", &[])
-        .map_err(|e| BleError::ConnectFailed(format!("JNI 调 openStorageSettings 失败: {e}")))?;
+        .map_err(|e| BleError::ConnectFailed(i18n::settings(e)))?;
     let _ = env.exception_clear();
     Ok(())
 }

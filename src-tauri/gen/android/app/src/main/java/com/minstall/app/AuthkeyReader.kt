@@ -55,7 +55,7 @@ object AuthkeyReader {
         }
         // 1. 剪贴板
         getClipboardHex(ctx)?.let {
-            Log.i(TAG, "从剪贴板读取到 authkey")
+            Log.i(TAG, "Read authentication key from clipboard")
             return "FOUND|$it"
         }
         // 2. Download/wearablelog 自动扫描
@@ -82,7 +82,7 @@ object AuthkeyReader {
             )
             if (HEX32.matches(value)) value.lowercase() else ""
         } catch (e: Exception) {
-            Log.w(TAG, "读取已保存 authkey 失败: ${e.javaClass.simpleName}")
+            Log.w(TAG, "Could not read saved key: ${e.javaClass.simpleName}")
             ""
         }
     }
@@ -101,7 +101,7 @@ object AuthkeyReader {
                 .putString(SAVED_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
                 .commit()
         } catch (e: Exception) {
-            Log.w(TAG, "保存 authkey 失败: ${e.javaClass.simpleName}")
+            Log.w(TAG, "Could not save key: ${e.javaClass.simpleName}")
             false
         }
     }
@@ -143,7 +143,7 @@ object AuthkeyReader {
             HEX32.find(text.trim())?.value
                 ?.removePrefix("0x")?.removePrefix("0X")?.lowercase()
         } catch (e: Exception) {
-            Log.w(TAG, "剪贴板读取失败: ${e.message}")
+            Log.w(TAG, "Could not read clipboard: ${e.message}")
             null
         }
     }
@@ -152,7 +152,7 @@ object AuthkeyReader {
     private fun readFromWearableLog(ctx: Context): String {
         // 权限检查：Android 11+ 需要 MANAGE_EXTERNAL_STORAGE（所有文件访问）
         if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            Log.w(TAG, "无 MANAGE_EXTERNAL_STORAGE 权限")
+            Log.w(TAG, "Missing MANAGE_EXTERNAL_STORAGE permission")
             return "NEED_PERMISSION"
         }
         // Android 10 及以下：READ_EXTERNAL_STORAGE（MainActivity 已请求）
@@ -168,20 +168,20 @@ object AuthkeyReader {
             "Download/wearablelog"
         )
         if (!dir.isDirectory) {
-            Log.i(TAG, "wearablelog 目录不存在: ${dir.absolutePath}")
+            Log.i(TAG, "Missing wearablelog directory: ${dir.absolutePath}")
             return "DIR_MISSING"
         }
         val zips = dir.listFiles { f -> f.isFile && f.name.endsWith(".zip") }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
         if (zips.isEmpty()) {
-            Log.i(TAG, "wearablelog 目录下无 zip")
+            Log.i(TAG, "No ZIP files in wearablelog")
             return "EMPTY"
         }
-        Log.i(TAG, "wearablelog 目录找到 ${zips.size} 个 zip，最新: ${zips.first().name}")
+        Log.i(TAG, "Found ${zips.size} ZIP files in wearablelog. Latest: ${zips.first().name}")
         for (zip in zips) {
             val key = readZipFile(zip) ?: continue
-            Log.i(TAG, "${zip.name} 找到 authkey")
+            Log.i(TAG, "Found key in ${zip.name}")
             return "FOUND|$key"
         }
         return "EMPTY"
@@ -200,14 +200,14 @@ object AuthkeyReader {
                         scanStream(s.bufferedReader(charset("UTF-8")))
                     }
                     if (found != null) {
-                        Log.i(TAG, "zip 内 ${entry.name} 找到 authkey")
+                        Log.i(TAG, "Found key in ZIP entry ${entry.name}")
                         return found
                     }
                 }
                 null
             }
         } catch (e: Exception) {
-            Log.w(TAG, "zip ${zipFile.name} 解析失败: ${e.message}")
+            Log.w(TAG, "Could not parse ${zipFile.name}: ${e.message}")
             null
         }
     }
@@ -224,7 +224,7 @@ object AuthkeyReader {
             intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(intent)
         } catch (e: Exception) {
-            Log.w(TAG, "打开存储设置失败: ${e.message}")
+            Log.w(TAG, "Could not open storage settings: ${e.message}")
             try {
                 val intent = android.content.Intent(
                     android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
@@ -232,7 +232,7 @@ object AuthkeyReader {
                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(intent)
             } catch (e2: Exception) {
-                Log.w(TAG, "打开通用存储设置失败: ${e2.message}")
+                Log.w(TAG, "Could not open general storage settings: ${e2.message}")
             }
         }
     }

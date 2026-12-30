@@ -719,3 +719,41 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+.masthead, .row, .storage__meta {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.language select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+
+.input-wrap .input, .masthead__brand {
+  min-width: 0;
+}
+
+.watchface__status, .btn {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .input-wrap, .row {
+    flex-direction: column;
+  }
+  .input-wrap .input {
+    flex: auto;
+  }
+}

@@ -1,5 +1,6 @@
 //! 只读查询：连接手环 → 认证 → GET_STORAGE_INFO，打印存储使用。
 //! 用法: cargo run --bin storage_info -- <addr> <authkey>
+use minstall_lib::i18n;
 use std::time::Instant;
 
 use minstall_lib::ble::connection::Manager;
@@ -11,15 +12,24 @@ use minstall_lib::protocol::encoding::*;
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("用法: storage_info <addr> <authkey>");
+        eprintln!("{}", i18n::storage_usage());
         std::process::exit(2);
     }
     let mut mgr = Manager::new();
     let t0 = Instant::now();
-    eprintln!("[storage] 连接 {} ...", args[1]);
-    mgr.connect(&args[1]).await.expect("连接失败");
-    let session = auth::authenticate(mgr.stream_mut().expect("连接"), &args[2], None).await.expect("认证失败");
-    eprintln!("[storage] ✅ 认证成功 ({:?})", t0.elapsed());
+    eprintln!("{}", i18n::storage_connect(&args[1]));
+    mgr.connect(&args[1])
+        .await
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::connect_failed()));
+    let session = auth::authenticate(
+        mgr.stream_mut()
+            .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::connection())),
+        &args[2],
+        None,
+    )
+    .await
+    .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::auth_failed()));
+    eprintln!("{}", i18n::storage_auth(t0.elapsed()));
 
     let stream = mgr.stream_mut().expect("stream");
     let mut ch = SppChannel::new(stream);
@@ -31,20 +41,28 @@ async fn main() {
         out
     };
     let frame = build_protobuf_frame(session.seq, &pkt, true, &session.enc_key);
-    ch.write(&frame).await.expect("写入失败");
+    ch.write(&frame)
+        .await
+        .unwrap_or_else(|error| panic!("{}: {error:?}", i18n::write_failed()));
     eprintln!("[storage] → GET_STORAGE_INFO");
 
     // 等待响应（加密通道），打印所有 WearPacket
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_secs(15);
     loop {
         if tokio::time::Instant::now() >= deadline {
-            eprintln!("[storage] ❌ 等待响应超时");
+            eprintln!("{}", i18n::storage_timeout());
             break;
         }
         match tokio::time::timeout(std::time::Duration::from_millis(200), ch.read_more()).await {
             Ok(Ok(true)) => {}
-            Ok(Ok(false)) => { eprintln!("[storage] SPP 断开"); break; }
-            Ok(Err(e)) => { eprintln!("[storage] 读取错误: {e}"); break; }
+            Ok(Ok(false)) => {
+                eprintln!("{}", i18n::storage_end());
+                break;
+            }
+            Ok(Err(e)) => {
+                eprintln!("{}", i18n::storage_read(e));
+                break;
+            }
             Err(_) => continue,
         }
         for (pt, _seq, payload) in ch.drain_ack().await.expect("drain") {
@@ -52,7 +70,7 @@ async fn main() {
                 continue;
             }
             if let Some(body) = protobuf_body_pub(&payload, &session) {
-                eprintln!("[storage] 明文({}B): {}", body.len(), hex(&body));
+                eprintln!("{}", i18n::storage_plain(body.len(), hex(&body)));
                 parse_storage(&body);
             }
         }
@@ -62,7 +80,10 @@ async fn main() {
 fn parse_storage(body: &[u8]) {
     let fields = match parse_proto_fields(body) {
         Ok(f) => f,
-        Err(e) => { eprintln!("[storage] 解析失败: {e}"); return; }
+        Err(e) => {
+            eprintln!("{}", i18n::storage_parse(e));
+            return;
+        }
     };
     for (num, val) in &fields {
         if *num == 4 {
@@ -83,8 +104,19 @@ fn parse_storage(body: &[u8]) {
                                             _ => {}
                                         }
                                     }
-                                    eprintln!("[storage] ★ used={} bytes ({:.2} MB)  total={} bytes ({:.2} MB)", used, used as f64 / 1048576.0, total, total as f64 / 1048576.0);
-                                    eprintln!("[storage] ★ 可用 = {:.2} MB", (total - used) as f64 / 1048576.0);
+                                    eprintln!(
+                                        "{}",
+                                        i18n::storage_used(
+                                            used,
+                                            used as f64 / 1048576.0,
+                                            total,
+                                            total as f64 / 1048576.0
+                                        )
+                                    );
+                                    eprintln!(
+                                        "{}",
+                                        i18n::storage_free((total - used) as f64 / 1048576.0)
+                                    );
                                 }
                             }
                         }

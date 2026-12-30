@@ -9,6 +9,7 @@
 //! 注意：必须走 BlueZ Profile 机制（POC dbus-fast 的等价路径，AstroBox 同款），
 //! 直接内核 socket 直连（rfcomm::Stream::connect）手环不响应（无 Profile 握手）。
 
+use crate::i18n;
 use bluer::agent::{Agent, AgentHandle, RequestConfirmation};
 use bluer::rfcomm::{Profile, ProfileHandle, Role};
 use bluer::{Adapter, Address, Session, Uuid};
@@ -55,7 +56,7 @@ impl Manager {
     pub async fn connect(&mut self, address: &str) -> Result<(), BleError> {
         let addr: Address = address
             .parse()
-            .map_err(|_| BleError::ConnectFailed(format!("无效蓝牙地址: {address}")))?;
+            .map_err(|_| BleError::ConnectFailed(i18n::bad_address(address)))?;
 
         // 1) BlueZ 会话 + 默认适配器（复用已持有句柄，保证 agent/device 引用存活）
         let bluer_session = match &self.bluer_session {
@@ -90,14 +91,16 @@ impl Manager {
             let handle = bluer_session
                 .register_agent(agent)
                 .await
-                .map_err(|e| BleError::ConnectFailed(format!("注册配对 agent 失败: {e}")))?;
+                .map_err(|e| BleError::ConnectFailed(i18n::agent(e)))?;
             self.agent = Some(handle);
         }
 
         // 3) 设备配对（未配对时；失败不阻塞——可能已配对或 agent 已处理）
-        let device = adapter.device(addr).map_err(|e| BleError::ConnectFailed(e.to_string()))?;
+        let device = adapter
+            .device(addr)
+            .map_err(|e| BleError::ConnectFailed(e.to_string()))?;
         if !device.is_paired().await.unwrap_or(false) {
-            eprintln!("[minstall] 设备未配对，发起配对（请在弹窗确认）...");
+            eprintln!("[minstall] Device not paired. Starting pairing. Confirm the prompt...");
             let _ = device.pair().await;
         }
 
@@ -117,7 +120,7 @@ impl Manager {
             let handle = bluer_session
                 .register_profile(profile)
                 .await
-                .map_err(|e| BleError::ConnectFailed(format!("注册 SPP Profile 失败: {e}")))?;
+                .map_err(|e| BleError::ConnectFailed(i18n::profile(e)))?;
             self.profile = Some(handle);
         }
 
@@ -125,10 +128,10 @@ impl Manager {
         if !device.is_connected().await.unwrap_or(false) {
             match device.connect().await {
                 Ok(()) => eprintln!("[minstall] Device.Connect() OK"),
-                Err(e) => eprintln!("[minstall] Device.Connect() 失败: {e}"),
+                Err(e) => eprintln!("[minstall] Device.Connect() failed: {e}"),
             }
         } else {
-            eprintln!("[minstall] 设备已连接，跳过 Connect()");
+            eprintln!("[minstall] Already connected. Skipping Connect()");
         }
         for _ in 0..20 {
             if device.is_connected().await.unwrap_or(false) {
@@ -142,20 +145,26 @@ impl Manager {
         // 6) ConnectProfile：只试 1 次（真机验证：第一次调用即触发连接，返回的错误
         //    是误导性的——ConnectRequest 会到达。重试（br-connection-create-socket）
         //    反而可能干扰已建立的 RFCOMM 连接，导致后续无响应）。
-        match device.connect_profile(&Uuid::from_u128(SPP_UUID_U128)).await {
+        match device
+            .connect_profile(&Uuid::from_u128(SPP_UUID_U128))
+            .await
+        {
             Ok(()) => {}
-            Err(e) => eprintln!("[minstall] ConnectProfile 返回错误（忽略，等待 ConnectRequest）: {e}"),
+            Err(e) => eprintln!("[minstall] ConnectProfile returned an error (ignored while waiting for ConnectRequest): {e}"),
         }
 
         // 6) 等 ConnectRequest（fd）→ accept 为 Stream（需要可变借用 profile）
-        let mut req_stream = self.profile.take().ok_or_else(|| BleError::ConnectFailed("SPP Profile 句柄丢失".into()))?;
+        let mut req_stream = self
+            .profile
+            .take()
+            .ok_or_else(|| BleError::ConnectFailed(i18n::no_profile().into()))?;
         let request = tokio::time::timeout(std::time::Duration::from_secs(10), req_stream.next())
             .await
-            .map_err(|_| BleError::ConnectFailed("等待 SPP 连接建立超时".into()))?
-            .ok_or_else(|| BleError::ConnectFailed("SPP Profile 连接流已结束".into()))?;
+            .map_err(|_| BleError::ConnectFailed(i18n::spp_timeout().into()))?
+            .ok_or_else(|| BleError::ConnectFailed(i18n::spp_end().into()))?;
         let stream = request
             .accept()
-            .map_err(|e| BleError::ConnectFailed(format!("accept SPP 连接失败: {e}")))?;
+            .map_err(|e| BleError::ConnectFailed(i18n::spp_accept(e)))?;
         self.stream = Some(stream);
         Ok(())
     }
@@ -164,7 +173,7 @@ impl Manager {
     pub fn stream_mut(&mut self) -> Result<&mut bluer::rfcomm::Stream, BleError> {
         self.stream
             .as_mut()
-            .ok_or_else(|| BleError::ConnectFailed("未连接".into()))
+            .ok_or_else(|| BleError::ConnectFailed(i18n::disconnected().into()))
     }
 
     /// 保存认证会话（供安装使用）。
@@ -176,7 +185,7 @@ impl Manager {
     pub fn session(&self) -> Result<AuthSession, BleError> {
         self.session
             .clone()
-            .ok_or_else(|| BleError::AuthFailed("尚未认证（请先连接并输入 authkey）".into()))
+            .ok_or_else(|| BleError::AuthFailed(i18n::not_authenticated().into()))
     }
 
     /// 关闭连接并释放句柄。
