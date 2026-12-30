@@ -19,7 +19,7 @@
 
 ## 界面语言 / Localization
 
-应用默认跟随系统语言，支持中文、英语和德语，其他语言回退到英语。顶部的语言菜单会记住手动选择。选“跟随系统”即可清除偏好。系统文件选择器和权限对话框中的系统按钮由操作系统翻译。
+应用默认跟随系统语言，支持中文、英语、德语、西班牙语和法语，其他语言回退到英语。顶部的语言菜单会记住手动选择。选“跟随系统”即可清除偏好。系统文件选择器和权限对话框中的系统按钮由操作系统翻译。
 
 The language menu remembers your choice on this device. Choose **System default** to clear it. The app uses the WebView locale and falls back to English. The activity log and technical diagnostics stay in English. External error details retain their original wording. The standalone Linux tools use the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`.
 
@@ -27,9 +27,11 @@ Die Sprachauswahl wird auf diesem Gerät gespeichert. Mit **Systemsprache** entf
 
 ### Adding a language
 
-1. Copy `src/i18n/en.ts`, translate the strings and keep the function parameters. Register the catalog and locale in `src/i18n/index.ts` and add the language's own name to the selector in `src/App.tsx`.
-2. Extend the locale parser, active language and both message macro branches in `src-tauri/src/i18n.rs`. Add a translation to each entry under `src-tauri/src/i18n/`. The current order is English, German, Chinese. Preserve format arguments and protocol identifiers.
-3. Extend the locale cases in `tests/i18n.test.mjs` and `src-tauri/tests/i18n.rs`. Run `node --test tests/i18n.test.mjs` with Node 24 and the checks in [CONTRIBUTING.md](CONTRIBUTING.md). Check the connection and installation screens at a narrow phone width.
+1. Copy `locales/en.json` to a new file such as `locales/it.json` or `locales/pt-BR.json`. Use a BCP 47 language tag as the filename and set `name` to the language’s name in that language.
+2. Translate the values in `ui` and `backend`. Keep keys, protocol identifiers and placeholders like `{name}`, `{0}` and `{0:?}` unchanged. You can move placeholders within a sentence.
+3. Run `node --test tests/i18n.test.mjs` with Node 24 and the checks in [CONTRIBUTING.md](CONTRIBUTING.md). Rebuild the app and check the new language on both screens at a narrow phone width.
+
+Vite discovers the menu entries and Cargo compiles the Rust messages from the same files. No registration step is needed. Locale matching tries the full tag, then its parents, then English.
 
 ## 📸 截图
 

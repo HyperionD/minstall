@@ -1,29 +1,59 @@
-import en from "./en.ts";
-import de from "./de.ts";
-import zh from "./zh.ts";
+import type english from "../../locales/en.json";
 
-export type Language = "en" | "de" | "zh";
-export type Preference = Language | "auto";
-export const catalogs: Record<Language, typeof en> = { en, de, zh };
 const storageKey = "minstall.language";
 
-export function resolveLanguage(preference: Preference, system: string): Language {
-  if (preference !== "auto") return preference;
-  const primary = system.toLowerCase().split(/[-_.]/)[0];
-  return primary === "zh" || primary === "de" ? primary : "en";
+function format(template: string, values: Record<string, unknown>) {
+  // Replace placeholders once, even if a filename contains braces or dollar signs.
+  return template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
 }
 
-export function readPreference(): Preference {
-  try {
-    const value = localStorage.getItem(storageKey);
-    if (value === "zh" || value === "de" || value === "en") return value;
-  } catch {
-    // Storage can be disabled by the WebView.
+function messages(ui: typeof english.ui) {
+  return {
+    ...ui,
+    sending: (sent: string, total: string) => format(ui.sending, { sent, total }),
+    saveFailed: (error: unknown) => format(ui.saveFailed, { error }),
+    removeFailed: (error: unknown) => format(ui.removeFailed, { error }),
+    installedName: (label: string, name: string) => format(ui.installedName, { label, name }),
+    transferredName: (label: string, name: string) => format(ui.transferredName, { label, name }),
+    used: (used: string, total: string) => format(ui.used, { used, total }),
+    free: (available: string) => format(ui.free, { available }),
+  };
+}
+
+export function createI18n(files: Record<string, Pick<typeof english, "name" | "ui">>) {
+  const catalogs: Record<string, ReturnType<typeof messages>> = Object.create(null);
+  const languages = Object.entries(files).map(([path, { name, ui }]) => {
+    const code = path.slice(path.lastIndexOf("/") + 1, -5);
+    catalogs[code] = messages(ui);
+    return { code, name };
+  });
+
+  function resolveLanguage(preference: string, system: string) {
+    if (preference !== "auto" && catalogs[preference]) return preference;
+    const parts = system.split(/[.@]/)[0].replace(/_/g, "-").toLowerCase().split("-");
+    while (parts.length) {
+      const tag = parts.join("-");
+      const match = languages.find(({ code }) => code.toLowerCase() === tag);
+      if (match) return match.code;
+      parts.pop();
+    }
+    return "en";
   }
-  return "auto";
+
+  function readPreference() {
+    try {
+      const value = localStorage.getItem(storageKey);
+      if (value && catalogs[value]) return value;
+    } catch {
+      // Storage can be disabled by the WebView.
+    }
+    return "auto";
+  }
+
+  return { catalogs, languages, readPreference, resolveLanguage };
 }
 
-export function savePreference(value: Preference) {
+export function savePreference(value: string) {
   try {
     if (value === "auto") localStorage.removeItem(storageKey);
     else localStorage.setItem(storageKey, value);

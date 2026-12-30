@@ -4,9 +4,11 @@ use minstall_lib::{ble::errors::BleError, i18n};
 #[test]
 fn command_changes_nested_errors_across_threads() {
     for (locale, expected) in [
-        ("de-DE", "Dateifehler: Datei ist leer"),
-        ("zh-CN", "文件错误: 文件为空"),
-        ("fr", "File error: File is empty"),
+        ("de", "Dateifehler: Datei ist leer"),
+        ("zh", "文件错误: 文件为空"),
+        ("fr", "Erreur de fichier : Le fichier est vide"),
+        ("es", "Error de archivo: El archivo está vacío"),
+        ("zz", "File error: File is empty"),
     ] {
         i18n::set_language(locale.into());
         let message =

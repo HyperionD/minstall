@@ -1,5 +1,6 @@
 import { activity } from "./i18n/activity";
-import { catalogs, readPreference, resolveLanguage, savePreference, type Preference } from "./i18n";
+import { savePreference } from "./i18n";
+import { catalogs, languages, readPreference, resolveLanguage } from "./i18n/catalogs";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -480,7 +481,7 @@ function App() {
             value={preference}
             disabled={busy || picking}
             onChange={(event) => {
-              const next = event.target.value as Preference;
+              const next = event.target.value;
               savePreference(next);
               setPreference(next);
               setSuccess(null);
@@ -488,9 +489,9 @@ function App() {
             }}
           >
             <option value="auto">{t.auto}</option>
-            <option value="zh" lang="zh">中文</option>
-            <option value="en" lang="en">English</option>
-            <option value="de" lang="de">Deutsch</option>
+            {languages.map(({ code, name }) => (
+              <option key={code} value={code} lang={code}>{name}</option>
+            ))}
           </select>
         </label>
       </header>
